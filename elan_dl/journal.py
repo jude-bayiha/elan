@@ -78,7 +78,19 @@ PAGE_V4 = PAGE_V3 | COVERAGE | {"motifs_secondaires"}
 IMAGE_V4 = IMAGE_V3 | {"nouvelle_admission"}
 
 
+FAMILIES = {"css": "Styles CSS", "js": "JavaScript", "polices": "Polices",
+            "images": "Images", "donnees": "Données", "autres": "Autres"}
+STAGES = {"html_ms": "Transfert HTML", "interactif_ms": "Fin de lecture du HTML",
+          "dom_ms": "Fin de DOMContentLoaded", "lcp_ms": "Grand contenu visible au relevé (LCP)"}
+RENDER = set(STAGES) | {"html_octets", "tronque", "familles"}
+FAMILY = {"nombre", "avant", "actif_ms", "fin_ms", "octets", "inconnues", "anticipes"}
+PAGE_V5 = PAGE_V4 | {"rendu", "attentes_rendu"}
+IMAGE_V5 = IMAGE_V4 | {"attente_rendu"}
+
+
 def version(event):
+    if event.keys() in (PAGE_V5, IMAGE_V5):
+        return 5
     if event.keys() in (PAGE_V4, IMAGE_V4):
         return 4
     if event.keys() in (PAGE_V3, IMAGE_V3):
@@ -110,6 +122,30 @@ def _coverage(event):
             and all(count(v, excluded) for v in secondary.values()))
 
 
+def _render(event):
+    if "rendu" not in event:
+        return True
+    data = event["rendu"]
+    if (type(data) is not dict or data.keys() != RENDER
+            or not all(count(data[k]) for k in RENDER - {"familles"})
+            or data["tronque"] > 1 or event["attentes_rendu"] > event["mises_en_file"]):
+        return False
+    families = data["familles"]
+    if type(families) is not dict or families.keys() != FAMILIES.keys():
+        return False
+    for row in families.values():
+        if type(row) is not dict or row.keys() != FAMILY or not all(count(v) for v in row.values()):
+            return False
+        if (row["avant"] > row["nombre"] or row["inconnues"] > row["nombre"]
+                or row["actif_ms"] > event["fcp_ms"] or (not event["fcp_ms"] and row["avant"])):
+            return False
+    def total(k):
+        return sum(row[k] for row in families.values())
+    return (total("nombre") == event["ressources"] and total("inconnues") == event["tailles_nulles"]
+            and total("anticipes") == event["prechargements"]
+            and total("octets") + data["html_octets"] == event["octets_visibles"])
+
+
 def valid(event):
     """Ne jamais accepter de texte libre, d'en-tête ni de données de page."""
     if type(event) is not dict:
@@ -118,12 +154,12 @@ def valid(event):
         return True
     if not isinstance(event.get("page"), str) or not re.fullmatch(r"[0-9a-f]{32}", event["page"]):
         return False
-    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4) and event["type"] == "page":
+    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5) and event["type"] == "page":
         skips = event["exclusions"]
         return (event["mode"] in MODES and type(skips) is dict and skips.keys() <= SKIPS.keys()
                 and all(count(v) for v in skips.values())
-                and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions", "motifs_secondaires"})
-                and _coverage(event)
+                and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions", "motifs_secondaires", "rendu"})
+                and _coverage(event) and _render(event)
                 and event.get("preconnexions", 0) <= 2 and event.get("retrouves", 0) <= event["prechargements"]
                 and event.get("onglet_masque", 0) <= 1
                 and event.get("reprises", 0) <= event.get("mises_en_file", 0)
@@ -132,12 +168,12 @@ def valid(event):
                 and event.get("supplement_768", 0) <= min(3, event.get("hors_budget", 0))
                 and bool(event.get("hors_budget")) == bool(event.get("octets_hors_budget"))
                 and event["tailles_nulles"] <= event["ressources"] and event["prechargements"] <= 3)
-    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4) and event["type"] == "image":
+    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5) and event["type"] == "image":
         return (isinstance(event["issue"], str) and event["issue"] in OUTCOMES
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "issue"})
                 and event.get("externe", 0) <= 1 and event.get("temporisation", 0) <= 1
                 and event.get("prioritaire", 0) <= 1 and event.get("file_ms", 0) <= 2500
-                and event.get("nouvelle_admission", 0) <= 1
+                and event.get("nouvelle_admission", 0) <= 1 and event.get("attente_rendu", 0) <= 1
                 and event.get("sonde_octets", 0) <= event["octets_attendus"] // 4
                 and 1 <= event["octets_attendus"] <= 16 * 1024**2 and event["requetes"] <= 2
                 and event["octets_inseres"] <= event["octets_lus"]
@@ -224,8 +260,24 @@ def _periods(samples, include_zero=False):
             "p90_ms": times[math.ceil(len(times) * .9) - 1] if times else None}
 
 
+def _render_summary(rows):
+    timings = {k: _periods(p["rendu"][k] for p in rows) for k in STAGES}
+    groups = {}
+    for key in FAMILIES:
+        items = [p["rendu"]["familles"][key] for p in rows]
+        totals = {k: sum(item[k] for item in items)
+                  for k in ("nombre", "avant", "inconnues", "octets", "anticipes")}
+        # Ne pas confondre une période sans premier affichage et une durée nulle.
+        values = [item["actif_ms"] for p, item in zip(rows, items) if p["fcp_ms"] and item["nombre"]]
+        groups[key] = {**totals, "actif_ms": _periods(values, include_zero=True),
+                       "fin_ms": _periods(i["fin_ms"] for i in items)}
+    return {**timings, "familles": groups, "tronque": sum(p["rendu"]["tronque"] for p in rows),
+            "html_octets": sum(p["rendu"]["html_octets"] for p in rows),
+            "attentes_rendu": sum(p["attentes_rendu"] for p in rows)}
+
+
 def summary():
-    batches = {1: [], 2: [], 3: [], 4: []}
+    batches = {i: [] for i in range(1, 6)}
     invalid = 0
     for line in _lines():
         try:
@@ -260,6 +312,7 @@ def summary():
             added += int(event.get("nouvelle_admission", 0) and event["issue"] == "assemble")
             stopped += event.get("temporisation", 0)
     modes = {mode: {"pages": len(rows),
+                    "rendu": _render_summary(rows) if schema >= 5 else None,
                     "images_visibles_ms": _periods(p.get("images_visibles_ms", 0) for p in rows),
                     **{k: sum(p.get(k, 0) for p in rows) for k in ("mises_en_file", "reprises", "prioritaires", *sorted(COVERAGE))},
                     **{k: _periods(p[k] for p in rows) for k in ("ttfb_ms", "fcp_ms", "charge_ms")},
@@ -300,6 +353,27 @@ def display(report):
                 print(f"  {name} · médiane {metric['mediane_ms']} ms · "
                       f"p90 {metric['p90_ms']} ms · {metric['n']} mesures")
         print(f"  {group['prechargements']} préchargements · {group['octets_visibles']} octets visibles")
+        if report["schema"] >= 5 and group["pages"]:
+            render = group["rendu"]
+            for key, name in STAGES.items():
+                metric = render[key]
+                if metric["n"]:
+                    print(f"  {name} · médiane {metric['mediane_ms']} ms · "
+                          f"p90 {metric['p90_ms']} ms · {metric['n']} mesures")
+            print(f"  HTML · {render['html_octets']} octets visibles · "
+                  f"{render['attentes_rendu']} aides aux images différées pour le rendu")
+            print("  Transferts avant le premier affichage · durées médianes non cumulables")
+            for key, name in FAMILIES.items():
+                item = render["familles"][key]
+                if not item["nombre"] and not item["anticipes"]:
+                    continue
+                metric = item["actif_ms"]
+                ms = str(metric["mediane_ms"]) + " ms" if metric["n"] else "—"
+                print(f"    {name} · {item['nombre']} ressources · {item['avant']} commencées avant affichage "
+                      f"· {ms} sur {metric['n']} pages · {item['octets']} octets visibles "
+                      f"· {item['inconnues']} tailles nulles · {item['anticipes']} préchargements")
+            if render["tronque"]:
+                print(f"  Relevés de ressources incomplets · {render['tronque']}")
         if report["schema"] >= 4 and mode == "actif":
             print(f"  {group['admissibles']} admissibles sur {group['images_examinees']} requêtes d’images "
                   f"· {group['nouvelles_admissions']} admises par les nouvelles règles")

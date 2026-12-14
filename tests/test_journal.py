@@ -118,6 +118,35 @@ class JournalTest(unittest.TestCase):
         self.assertIn("2 admissibles sur 5", text)
         self.assertIn("Autres obstacles", text)
 
+    def test_render_metrics_and_strict_fixed_keys(self):
+        old = dict(PAGE_V2, mises_en_file=1, reprises=0, prioritaires=0, images_visibles_ms=0,
+                   icones=1, images_examinees=4, admissibles=0, nouvelles_admissions=0, motifs_secondaires={})
+        groups = {key: dict.fromkeys(journal.FAMILY, 0) for key in journal.FAMILIES}
+        groups["js"].update(nombre=15, avant=7, actif_ms=112, fin_ms=438, octets=985000, inconnues=4, anticipes=1)
+        data = dict(familles=groups, html_ms=75, html_octets=230, interactif_ms=500,
+                    dom_ms=520, lcp_ms=678, tronque=0)
+        current = dict(old, rendu=data, attentes_rendu=1)
+        image = dict(IMAGE_V2, prioritaire=1, file_ms=100, nouvelle_admission=0, attente_rendu=1)
+        for event in (old, current, image):
+            self.assertTrue(request("journal", event=event))
+        for bad in (dict(current, attentes_rendu=2), dict(current, fcp_ms=0), dict(image, attente_rendu=2),
+                    dict(current, ressources=16), dict(current, octets_visibles=0)):
+            self.assertFalse(request("journal", event=bad))
+        for bad in (dict(data, domaine="secret"), dict(data, familles=[]), dict(data, tronque=True),
+                    dict(data, lcp_ms=-2), dict(data, familles={"secret": 4})):
+            self.assertFalse(request("journal", event=dict(current, rendu=bad)))
+        for values in ({"url": "secret"}, {"avant": 16}, {"actif_ms": 220}, {"fin_ms": "secret"},
+                       {"octets": -2}, {"inconnues": 5}, {"anticipes": 3}):
+            bad = dict(data, familles=dict(groups, js=dict(groups["js"], **values)))
+            self.assertFalse(request("journal", event=dict(current, rendu=bad)))
+        report = request("bilan")
+        self.assertEqual((report["schema"], report["anciens"], report["assemblages"]), (5, 1, 1))
+        summary = report["modes"]["actif"]["rendu"]
+        self.assertEqual(summary["familles"]["js"]["actif_ms"]["mediane_ms"], 112)
+        self.assertEqual(summary["familles"]["css"]["actif_ms"]["n"], 0)
+        self.assertNotIn("secret", self.path.read_text())
+        self.assertIn("JavaScript · 15 ressources", subprocess.check_output([ELAN, "--stats"], text=True))
+
     def test_reject_invalid_extended_metrics(self):
         for event in (dict(PAGE, images_externes=4), dict(PAGE_V2, onglet_masque=2),
                       dict(PAGE_V2, supplement_768=3), dict(PAGE_V2, octets_retenus=384*1024+1),
