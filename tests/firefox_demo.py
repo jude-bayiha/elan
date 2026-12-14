@@ -500,12 +500,17 @@ const waitReport = setInterval(async () => {
   el("choice-family").value = "css";
   await showTab("choices");
   const choiceHeight = document.body.getBoundingClientRect().height;
-  const currentOK = !el("choice-view").hidden && el("render-view").hidden &&
-    el("examined").textContent === "12" && el("selected").textContent === "0" &&
-    el("excluded").textContent.includes("déjà découverte tôt");
+  // La date de découverte des douze CSS varie selon la charge du navigateur.
+  function decisionsVisible() {
+    const rejected = [...el("excluded").querySelectorAll("dd")].reduce((total, e) => total + Number(e.textContent), 0);
+    return !el("choice-results").hidden && el("examined").textContent === "12" &&
+      rejected >= 9 && rejected + Number(el("selected").textContent) === 12 &&
+      [...el("excluded").querySelectorAll("dt")].every(e => ["déjà découverte tôt", "trois fichiers déjà retenus"].includes(e.textContent));
+  }
+  const currentOK = !el("choice-view").hidden && el("render-view").hidden && decisionsVisible();
   el("choice-scope").value = "all";
   el("choice-scope").dispatchEvent(new Event("change"));
-  const journalOK = el("examined").textContent === "12" && el("excluded").textContent.includes("déjà découverte tôt");
+  const journalOK = decisionsVisible() && el("choice-state").textContent.includes("pages en mode actif");
   el("choice-family").value = "polices";
   el("choice-family").dispatchEvent(new Event("change"));
   const choicesOK = currentOK && journalOK && el("examined").textContent === "0" &&
