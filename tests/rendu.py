@@ -91,7 +91,8 @@ onload=async()=>{{
     await fetch("/result",{{method:"POST",body:JSON.stringify({{
       valid:ok && routeOK, load:Math.round(nav.loadEventEnd), paint:Math.round(paint?.startTime||0),
       sizes:{{css:measured("/theme.css"),js:measured("/app.js")}},
-      preloads:[...document.querySelectorAll("link[rel=preload]")].map(n=>n.as).sort()
+      preloads:[...document.querySelectorAll("link[rel=preload],link[rel=modulepreload]")].map(
+        n=>n.rel==="modulepreload"?"module":n.as).sort()
     }})}});
     {reload}
   }},350);
@@ -104,6 +105,8 @@ onload=async()=>{{
         integrity = f' integrity="sha256-{sri}"' if guard else ""
         css = "theme.css?version=3.8.1" if mode in BUILDS else "theme.css"
         js = "app.js?v=0a4c17bf" if mode in BUILDS else "app.js"
+        if mode in APPS:
+            js += "?v=" + hashlib.sha256(server.app).hexdigest()[:10]
         cross = "" if mode == "cdn-render-connect" else ' crossorigin="anonymous"'
         module = ' type="module"' if mode in APPS else ""
         policy = ' referrerpolicy="no-referrer"' if mode == "cdn-render-referrer" else ""
@@ -172,9 +175,11 @@ def verify(mode, visits, pages, cdn):
     first, second = (page["decisions"] for page in pages[-2:])
     expected = ["script", "style"] if mode == "cdn-render" else []
     if mode in APPS:
-        expected = ["style"]
+        expected = ["module", "style"]
         assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
-        assert first["js"]["exclusions"].get("module") == 1, first
+        assert first["js"]["retenues"] == 1, first
+        assert pages[-1]["modules_anticipes"] == 1
+        assert all(p["modules"] == 1 and p["controle_ms"] > 0 for p in pages[-2:])
         # L'initialisation /warm et les deux chargements complets sont les seuls documents.
         assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
                                        for row in pages[-2:]), (len(pages), groups)
@@ -223,7 +228,7 @@ def verify(mode, visits, pages, cdn):
         assert fonts == 1 or (index == 1 and fonts == 0), cdn.assets
     assert pages[-1]["prechargements"] == len(expected)
     assert pages[-2]["rendu"]["familles"]["polices"]["nombre"] >= 1
-    for key, kind in (("css", "style"), ("polices", "font"), ("js", "script")):
+    for key, kind in (("css", "style"), ("polices", "font"), ("js", "module" if mode in APPS else "script")):
         assert groups[key]["anticipes"] == int(kind in expected), groups
     assert groups["donnees"]["nombre"] and groups["js"]["nombre"] == 2 and groups["css"]["nombre"] == 1
     assert pages[-1]["rendu"]["dom_ms"] and pages[-1]["rendu"]["interactif_ms"] and pages[-1]["rendu"]["html_octets"]

@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Élan",
-  "version": "0.8.0",
-  "description": "Mesure le rendu, donne la priorité au document et anticipe les ressources publiques utiles à l’affichage.",
+  "version": "0.9.0",
+  "description": "Mesure les pages et leurs vues internes, protège le rendu et anticipe les ressources publiques utiles.",
   "browser_specific_settings": {
     "gecko": {"id": "navigation@elan.local", "strict_min_version": "128.0"}
   },
@@ -16,6 +16,6 @@
   "background": {"scripts": ["policy.js", "decisions.js", "scheduler.js", "background.js"]},
   "content_scripts": [{
     "matches": ["http://*/*","https://*/*"],
-    "run_at": "document_start", "js": ["policy.js", "rendu.js", "page.js"]
+    "run_at": "document_start", "js": ["policy.js", "rendu.js", "views.js", "page.js"]
   }]
 }

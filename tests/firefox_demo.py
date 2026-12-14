@@ -433,7 +433,7 @@ def sample(mode, debug=False, secure=False, test_zip=False):
             server.ranges = cdn.ranges
             if mode in rendu.MODES:
                 cdn.font = rendu.font_data()
-                cdn.app = rendu.app_data(mode)
+                cdn.app = server.app = rendu.app_data(mode)
                 cdn.route_requests = server.route_requests = []
                 cdn.assets = [[], []]
                 cdn.visits = server.results
@@ -653,7 +653,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert pages and pages[-1]["charge_ms"] == server.results[-1]["load"], (server.stats, server.results, events)
                 page = pages[-1]
                 assert page["mode"] == ("temoin" if button == "control" else "actif"), page
-                assert page["schema"] == 6, page
+                assert page["schema"] == 7, page
                 for key, counts in page["decisions"].items():
                     assert counts["examinees"] == counts["retenues"] + sum(counts["exclusions"].values()), counts
                     sent = page["rendu"]["familles"][key]["anticipes"]

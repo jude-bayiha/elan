@@ -58,6 +58,10 @@
         r.left >= innerWidth || r.right <= 0) return false;
     return !node.checkVisibility || node.checkVisibility({visibilityProperty: true, opacityProperty: true});
   }
+  const initialControl = ElanViews.initialControl(inView);
+  const supportsModules = document.createElement("link").relList?.supports?.("modulepreload");
+  const hasImportMap = () => !!document.querySelector('script[type="importmap" i]');
+  let modulesSent = 0;
   // La sélection vient du filtre des réponses publiques. Seuls des rangs
   // reviennent au processus d'arrière-plan, jamais du HTML ou des pixels.
   if (!start.measureOnly) browser.runtime.onMessage.addListener((msg, sender) => {
@@ -100,12 +104,17 @@
       const origin = new URL(item.url).origin;
       if (origin !== location.origin && !item.anonymous) continue;
       const link = document.createElement("link");
-      link.rel = "preload";
+      if (item.module && (!supportsModules || hasImportMap())) {
+        outcomes[slot] = "module_indisponible";
+        continue;
+      }
+      link.rel = item.module ? "modulepreload" : "preload";
       link.as = item.as;
       if (item.as === "style" || item.as === "font") link.fetchPriority = "high";
       if (item.anonymous) link.crossOrigin = "anonymous";
       link.href = item.url;
       document.head.append(link);
+      if (item.module) modulesSent++;
       requested.set(item.url, item.as);
       if (slot >= 0) outcomes[slot] = null;
       known.add(origin);
@@ -150,9 +159,20 @@
     const hints = new Map(requested);
     const visible = [];
     const nodes = document.querySelectorAll('link[rel~="stylesheet"],script[src],img');
+    const direct = new Set(), moduleSources = new Set();
+    for (let i = 0; i < Math.min(nodes.length, 320); i++) {
+      const node = nodes[i];
+      if (node.tagName !== "SCRIPT") continue;
+      direct.add(node.src);
+      if (node.type.trim().toLowerCase() === "module") moduleSources.add(node.src);
+    }
+    // Un module peut entraîner le chargement de tout son graphe. Au moindre
+    // import inexpliqué, ne pas anticiper le module d'entrée.
+    const uncertain = moduleSources.size !== 1 || truncated || nodes.length > 320 || hasImportMap() ||
+      resources.some(e => !direct.has(e.name) && ElanRender.classify(e, hints) === "js");
     let examined = 0, visibleMs = 0, images = 0, dependencies = 0, limited = truncated;
     const lateAt = (nav?.responseStart || 0) + 80;
-    function candidate(url, as, anonymous, reason = null) {
+    function candidate(url, as, anonymous, reason = null, module = false) {
       if (!collect || !url || url.length > 4096 || !/^https?:/.test(url)) return;
       const image = as === "image";
       let u;
@@ -168,7 +188,7 @@
       const late = requested.has(url) || timing?.startTime >= lateAt;
       const encoded = !image && !truncated && !repeated.has(url) && timing?.transferSize > 0 &&
         timing.responseEnd > 0 ? timing.encodedBodySize : 0;
-      visible.push({url, late, as, anonymous, reason, encoded});
+      visible.push({url, late, as, anonymous, reason, encoded, module});
     }
     function excluded(node, script, url) {
       if (node.integrity) return "integrite";
@@ -179,9 +199,10 @@
       if (node.fetchPriority === "low") return "priorite_basse";
       if (!script) return node.media && !matchMedia(node.media).matches ? "media" : null;
       const type = (node.type || "").trim().toLowerCase();
-      if (type === "module" || node.noModule) return "module";
+      if (node.noModule || (type === "module" && !supportsModules)) return "module";
+      if (type === "module" && uncertain) return "module_imports";
       if (node.async) return "asynchrone";
-      if (!["", "text/javascript", "application/javascript"].includes(type)) return "type_script";
+      if (!["", "module", "text/javascript", "application/javascript"].includes(type)) return "type_script";
       if (!timings.has(url)) return "sans_chrono";
       if (!nav?.domContentLoadedEventEnd || timings.get(url).startTime > nav.domContentLoadedEventEnd) return "apres_dom";
       return null;
@@ -199,7 +220,8 @@
         if (node.loading === "lazy" || node.srcset || node.closest("picture")) continue;
         if (node.crossOrigin === "use-credentials") continue;
       }
-      candidate(url, as, node.crossOrigin === "anonymous", image ? null : excluded(node, script, url));
+      candidate(url, as, node.crossOrigin === "anonymous", image ? null : excluded(node, script, url),
+        script && moduleSources.has(url));
     }
     // Un preload seul ne prouve pas que la police a servi à la page.
     if (collect) for (const entry of resources) {
@@ -209,10 +231,12 @@
       candidate(entry.name, "font", true, reason);
     }
     const rendu = ElanRender.measure(resources, nav, fcp, lcp, truncated, hints, requested);
+    const modules = resources.filter(e => ElanViews.isModule(e, moduleSources) && ElanRender.classify(e, hints) === "js").length;
     visible.sort((a, b) => (timings.get(b.url)?.startTime || 0) - (timings.get(a.url)?.startTime || 0));
     const bytes = resources.reduce((sum, item) => sum + (item.transferSize || 0), nav?.transferSize || 0);
     const reused = new Set(visible.filter(item => !item.reason && requested.has(item.url)).map(item => item.url)).size;
     await browser.runtime.sendMessage({op: "loaded", page, connections, preloads: requested.size,
+      modules, modules_anticipes: modulesSent, controle_ms: firstHidden === Infinity ? initialControl() : 0,
       reused, visible, visibleMs, bytes, rendu, outcomes, limited, saveData, hidden: Number(firstHidden !== Infinity),
       ttfb: Math.round(nav?.responseStart || 0),
       dns: duration(nav?.domainLookupEnd, nav?.domainLookupStart),

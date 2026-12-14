@@ -369,6 +369,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
     if (issue !== "assemble" && issue !== "rapide") stats.fallback++;
     if (!control) record({type: "image", page: stats.page, issue,
       dependances_en_cours: job.dependencies || 0,
+      attente_vue: Number(!!job.viewWait),
       attente_rendu: Number(!!job.renderWait), nouvelle_admission: Number(added), file_ms: job.wait || 0, prioritaire: Number(!!job.priority),
       externe: Number(external), temporisation: Number(slow), sonde_octets: offset,
       duree_ms: Math.round(duration), requetes: requests,
@@ -549,10 +550,10 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   const tab = tabs.get(sender.tab.id);
   if (!tab?.stats.observed) return;
   if (msg.op === "loaded" && !tab.stats.logged && tab.stats.page === msg.page) {
-    const {paint, load, total, preloads, bytes, ttfb, unknown, rendu} = msg;
+    const {paint, load, total, preloads, bytes, ttfb, unknown, rendu, controle_ms, modules, modules_anticipes} = msg;
     if (!rendu.html_ms && tab.stats.documentMs) rendu.html_ms = tab.stats.documentMs;
     tab.stats.logged = true;
-    Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, visibleMs: msg.visibleMs,
+    Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, controle_ms, modules, modules_anticipes, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});
     const budget = {octets_retenus: 0, hors_budget: 0, octets_hors_budget: 0, supplement_768: 0};
     ElanChoices.sent(tab.stats, msg.outcomes);
@@ -568,7 +569,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       forgetHints(tab);
     }
     record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
-      rendu, decisions: tab.stats.decisions, attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
+      rendu, controle_ms, modules, modules_anticipes, decisions: tab.stats.decisions,
+      attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
       prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,
       ttfb_ms: ttfb, fcp_ms: paint, charge_ms: load, ressources: total,
       octets_visibles: bytes, tailles_nulles: unknown, prechargements: preloads,

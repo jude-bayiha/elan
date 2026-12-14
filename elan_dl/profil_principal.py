@@ -15,7 +15,7 @@ PREF = "network.http.max-persistent-connections-per-server"
 USER_JS = ('// Élan — profil habituel, HTTP/1.1 uniquement.\n'
            f'user_pref("{PREF}", 8);\n').encode()
 PAGE = "about:debugging#/runtime/this-firefox"
-FILES = ("manifest.json", "policy.js", "decisions.js", "rendu.js", "scheduler.js", "background.js", "page.js", "popup.html", "popup.js",
+FILES = ("manifest.json", "policy.js", "decisions.js", "rendu.js", "views.js", "scheduler.js", "background.js", "page.js", "popup.html", "popup.js",
          "style.css", "icon.svg")
 MENU = BASE.parent / "applications/io.elan.Activer.desktop"
 STATE = BASE / "profil-principal.json"
