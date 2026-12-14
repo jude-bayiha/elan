@@ -69,6 +69,19 @@ Pour actualiser une installation existante, lancer `./installer.py` puis `./inst
 
 ## Ce qui change pendant la navigation
 
+Le compteur **Admissibles / examinées** concerne uniquement les requêtes d’images. Il peut rester à zéro alors qu’Élan prépare une connexion ou anticipe une feuille de style.
+
+| Ressource | Intervention d’Élan 0.6 |
+| --- | --- |
+| Document HTML | Mesure les délais de navigation et du premier affichage. Firefox télécharge le document. |
+| CSS | Peut précharger une feuille publique découverte tardivement lors d’une visite précédente sur le même chemin. Les feuilles de style passent avant les images dans le budget. |
+| Polices | Repère les chargements en cours pour différer les requêtes supplémentaires d’images. |
+| JavaScript | Firefox gère le téléchargement et l’exécution des scripts. Élan conserve leur ordre de chargement. |
+| Images | Peut préparer une connexion, précharger une ressource ou compléter une image publique par plages. |
+| Requêtes de données et médias | Firefox conserve le contrôle de ces transferts. |
+
+Le journal agrège les ressources vues au chargement. Il ne détaille pas encore les durées par famille de fichiers. Une page dont le premier affichage tarde peut aussi attendre l’exécution d’un script. Connaître le temps de téléchargement de ce script ne suffit pas à mesurer son temps d’exécution.
+
 - Firefox reste responsable des connexions et du chiffrement. Le profil dédié autorise jusqu’à huit connexions persistantes par serveur en HTTP/1.1. En HTTP/2 et HTTP/3, plusieurs requêtes peuvent partager une seule connexion.
 - Sur le même site dans le même onglet, Élan peut demander à Firefox de [préparer une connexion](https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Attributes/rel/preconnect) vers deux origines HTTPS externes au maximum. Elles doivent avoir déjà fourni une image affichée ou une feuille de style publique. Le navigateur peut ignorer l’indication. Aucune page liée n’est téléchargée par anticipation.
 - Sur le même chemin sans paramètres, il peut aussi précharger jusqu’à trois images ou feuilles de style, pour un total annoncé de 384 Kio au maximum. Il privilégie les ressources dont la découverte a pris au moins 80 ms après le premier octet et conserve les préchargements retrouvés. Les images hors écran, différées et adaptatives sont écartées. Les indications sont propres à l’onglet et expirent au bout de dix minutes. L’anticipation est désactivée si la page est masquée au démarrage ou si le navigateur signale une économie de données.

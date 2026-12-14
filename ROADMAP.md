@@ -4,6 +4,8 @@ L’objectif d’Élan est de rendre la partie visible d’une page utilisable l
 
 ## 1. Savoir où le temps est passé
 
+- [ ] Séparer les mesures du document, des feuilles CSS, des scripts, des polices, des images et des requêtes de données. Pour chaque famille, compter les ressources découvertes avant le premier affichage, les durées observables et les tailles indisponibles. Préserver les chargements parallèles dans l’analyse pour éviter d’additionner des temps qui se chevauchent.
+- [ ] Distinguer sur une page de test le temps de transfert d’un script et le temps consacré à son exécution. Vérifier les effets sur le premier affichage en faisant varier un seul délai à la fois.
 - [ ] Mesurer le moment où le contenu principal devient visible à l’aide de Largest Contentful Paint lorsque le navigateur le permet. Conserver une mesure distincte du premier affichage et compter les observations manquantes.
 - [ ] Distinguer les premières visites, les visites suivantes et les revalidations dans le banc d’essai, sans stocker les adresses dans le journal.
 - [ ] Construire trois pages locales reproductibles avec un article illustré, une galerie et une interface dont les ressources arrivent tard. Simuler des débits partagés et plusieurs latences.
