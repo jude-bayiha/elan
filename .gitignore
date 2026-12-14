@@ -1,0 +1,28 @@
+# Python et environnements locaux
+__pycache__/
+*.py[cod]
+.venv/
+.coverage
+.pytest_cache/
+
+# Téléchargements, profils et fichiers locaux
+.elan-*.part
+*.pyz
+*.zip
+*.xpi
+firefox-profil/
+profil-principal.json
+.env
+.env.*
+*.pem
+*.key
+*.p12
+
+# Les journaux de navigation et les mesures Internet restent sur la machine.
+*.jsonl
+*.log
+/mesures/*
+!/mesures/debit-local.json
+!/mesures/firefox-04.json
+!/mesures/firefox-05.json
+!/mesures/firefox-https.json
