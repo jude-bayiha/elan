@@ -7,10 +7,10 @@
     {
       "serie": 1,
       "mode": "temoin",
-      "visite_initiale_ms": 1193,
-      "premier_affichage_ms": 992,
-      "charge_ms": 983,
-      "dom_ms": 980,
+      "visite_initiale_ms": 1219,
+      "premier_affichage_ms": 975,
+      "charge_ms": 974,
+      "dom_ms": 971,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [],
@@ -19,10 +19,10 @@
     {
       "serie": 1,
       "mode": "actif",
-      "visite_initiale_ms": 1195,
-      "premier_affichage_ms": 621,
-      "charge_ms": 620,
-      "dom_ms": 617,
+      "visite_initiale_ms": 1188,
+      "premier_affichage_ms": 696,
+      "charge_ms": 683,
+      "dom_ms": 679,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [
@@ -35,9 +35,9 @@
       "serie": 2,
       "mode": "actif",
       "visite_initiale_ms": 1188,
-      "premier_affichage_ms": 697,
-      "charge_ms": 683,
-      "dom_ms": 680,
+      "premier_affichage_ms": 696,
+      "charge_ms": 695,
+      "dom_ms": 689,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [
@@ -49,10 +49,10 @@
     {
       "serie": 2,
       "mode": "temoin",
-      "visite_initiale_ms": 1261,
-      "premier_affichage_ms": 984,
-      "charge_ms": 983,
-      "dom_ms": 979,
+      "visite_initiale_ms": 1203,
+      "premier_affichage_ms": 941,
+      "charge_ms": 939,
+      "dom_ms": 935,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [],
@@ -61,10 +61,10 @@
     {
       "serie": 3,
       "mode": "temoin",
-      "visite_initiale_ms": 1189,
-      "premier_affichage_ms": 991,
-      "charge_ms": 990,
-      "dom_ms": 986,
+      "visite_initiale_ms": 1186,
+      "premier_affichage_ms": 929,
+      "charge_ms": 918,
+      "dom_ms": 914,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [],
@@ -73,10 +73,10 @@
     {
       "serie": 3,
       "mode": "actif",
-      "visite_initiale_ms": 1214,
-      "premier_affichage_ms": 620,
-      "charge_ms": 619,
-      "dom_ms": 614,
+      "visite_initiale_ms": 1193,
+      "premier_affichage_ms": 707,
+      "charge_ms": 692,
+      "dom_ms": 689,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [
@@ -88,14 +88,14 @@
   ],
   "medianes": {
     "actif": {
-      "premier_affichage_ms": 621,
-      "charge_ms": 620,
-      "dom_ms": 617
+      "premier_affichage_ms": 696,
+      "charge_ms": 692,
+      "dom_ms": 689
     },
     "temoin": {
-      "premier_affichage_ms": 991,
-      "charge_ms": 983,
-      "dom_ms": 980
+      "premier_affichage_ms": 941,
+      "charge_ms": 939,
+      "dom_ms": 935
     }
   }
 }

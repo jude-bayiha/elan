@@ -57,6 +57,28 @@ Dans les deux premiers cas, le serveur attend le début de la requête d’image
 
 Le [scénario de rendu](../tests/rendu.py) utilise deux origines HTTPS locales. Le serveur partage 500 000 octets/s entre les corps de réponse. Un script retarde de 550 ms la découverte d’une feuille de style et d’un script public. Chaque requête de la seconde origine attend aussi 65 ms. La page vérifie la couleur appliquée, le chargement de la police, la réponse d’un appel Fetch et l’ordre exact d’exécution des scripts. Le serveur compte les demandes de chaque fichier. Les variantes `private` et `guard` vérifient respectivement les réponses privées et le couple formé par un script avec empreinte d’intégrité et une URL de police contenant un paramètre sensible.
 
+### Fichiers versionnés avec Élan 0.8
+
+```bash
+python3 -m tests.firefox_demo --https --zip cdn-render-build cdn-render-build-control cdn-render-query
+python3 -m tests.firefox_demo --https --zip cdn-render-connect cdn-render-referrer
+python3 -m tests.firefox_demo --https --zip cdn-render-chunked cdn-render-cors cdn-render-blind
+python3 -m tests.mesure_rendu --versions
+```
+
+Le scénario `build` utilise une feuille CSS avec `?version=3.8.1`, un script classique avec `?v=0a4c17bf` et une police TrueType servie sous un ancien type MIME. Les [mesures finales de la 0.8 sur Firefox 162](../mesures/rendu-08.json) portent sur trois paires d’essais. Chaque essai ouvre un profil neuf puis charge deux fois la même page. L’ordre des modes alterne entre les paires. Le mode témoin est celui de la même extension, avec l’accélération désactivée. Les valeurs sont des médianes en millisecondes.
+
+| Mesure | Témoin | Élan actif |
+| --- | ---: | ---: |
+| Première visite, fin du chargement initial | 1 203 | 1 188 |
+| Deuxième visite, premier affichage (FCP) | 941 | 696 |
+| Deuxième visite, fin de DOMContentLoaded | 935 | 689 |
+| Deuxième visite, fin du chargement initial | 939 | 692 |
+
+Au deuxième passage, le premier contenu apparaît 245 ms plus tôt en médiane, soit 26 % de délai en moins. Le serveur a livré un seul exemplaire du CSS et du script par visite. Les six revisites ont transféré chacune 112 108 octets sur la seconde origine, hors en-têtes et TLS. La police était déjà disponible. Le faible écart au premier passage ne suffit pas à conclure à un gain. Le délai artificiel de 550 ms favorise l’anticipation. Ces mesures ne prédisent pas l’effet sur une application React ou Svelte, ni sur les sites d’un profil habituel.
+
+Les autres variantes vérifient les motifs d’exclusion. Dans `query`, le chemin reçoit un paramètre à la deuxième visite. Dans `connect`, le partage externe manque pour le script et la feuille. Dans `referrer`, le serveur vérifie l’absence d’en-tête `Referer` pour la feuille. Les variantes `chunked` et `cors` omettent `Content-Length`, avec et sans `Timing-Allow-Origin`. La taille peut rester accessible au module même si le site ne la voit pas. La variante `blind` masque explicitement cette mesure dans la copie de test pour vérifier qu’Élan renonce au préchargement.
+
 ### Résultats avec Élan 0.7
 
 Les [six doubles visites sur Firefox 162](../mesures/rendu-07.json) alternent l’ordre des modes sur trois séries. Chaque double visite commence dans un profil neuf. Les temps sont des médianes en millisecondes.
