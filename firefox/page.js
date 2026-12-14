@@ -174,13 +174,13 @@
       if (node.integrity) return "integrite";
       if (node.crossOrigin === "use-credentials") return "identifiants";
       if (node.disabled) return "desactive";
-      if (!script) return node.media && !matchMedia(node.media).matches ? "media" : null;
-      const type = (node.type || "").trim().toLowerCase();
       if (node.hasAttribute("nonce")) return "nonce";
       if (node.referrerPolicy) return "referent";
+      if (node.fetchPriority === "low") return "priorite_basse";
+      if (!script) return node.media && !matchMedia(node.media).matches ? "media" : null;
+      const type = (node.type || "").trim().toLowerCase();
       if (type === "module" || node.noModule) return "module";
       if (node.async) return "asynchrone";
-      if (node.fetchPriority === "low") return "priorite_basse";
       if (!["", "text/javascript", "application/javascript"].includes(type)) return "type_script";
       if (!timings.has(url)) return "sans_chrono";
       if (!nav?.domContentLoadedEventEnd || timings.get(url).startTime > nav.domContentLoadedEventEnd) return "apres_dom";

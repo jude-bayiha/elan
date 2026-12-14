@@ -11,7 +11,7 @@ BUILDS = ("cdn-render-build", "cdn-render-build-control")
 CHUNKED = ("cdn-render-chunked", "cdn-render-cors", "cdn-render-blind")
 APPS = ("cdn-render-react", "cdn-render-svelte")
 MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard",
-         "cdn-render-connect", "cdn-render-query", *BUILDS, *CHUNKED, *APPS)
+         "cdn-render-connect", "cdn-render-query", "cdn-render-referrer", *BUILDS, *CHUNKED, *APPS)
 APP = b'order.push("app");' + b' ' * 96000
 
 
@@ -106,7 +106,8 @@ onload=async()=>{{
         js = "app.js?v=0a4c17bf" if mode in BUILDS else "app.js"
         cross = "" if mode == "cdn-render-connect" else ' crossorigin="anonymous"'
         module = ' type="module"' if mode in APPS else ""
-        markup = (f'<link rel="stylesheet"{cross} href="{origin}{css}">'
+        policy = ' referrerpolicy="no-referrer"' if mode == "cdn-render-referrer" else ""
+        markup = (f'<link rel="stylesheet"{cross}{policy} href="{origin}{css}">'
                   f'<script{module}{cross} src="{origin}{js}"{integrity}></script>')
         return ('order.push("attente");document.write(' + json.dumps(markup) + ');').encode(), "text/javascript"
     if path == "/data":
@@ -135,6 +136,8 @@ def serve(handler):
     external = hasattr(server, "site")
     if external:
         assert not any(handler.headers.get(name) for name in ("Range", "Authorization", "Cookie"))
+        if server.scenario == "cdn-render-referrer" and mime == "text/css":
+            assert not handler.headers.get("Referer")
         server.assets[len(server.visits)].append((mime, len(data)))
         time.sleep(.065)
     handler.send_response(200)
@@ -166,17 +169,20 @@ def serve(handler):
 def verify(mode, visits, pages, cdn):
     assert len(visits) == 2 and all(v["valid"] for v in visits), visits
     groups = pages[-1]["rendu"]["familles"]
-    expected = ["script", "style"] if mode in ("cdn-render", "cdn-render-build", "cdn-render-chunked") else []
+    first, second = (page["decisions"] for page in pages[-2:])
+    expected = ["script", "style"] if mode == "cdn-render" else []
     if mode in APPS:
         expected = ["style"]
         assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
-        assert pages[-2]["decisions"]["js"]["exclusions"].get("module") == 1, pages[-2]["decisions"]
+        assert first["js"]["exclusions"].get("module") == 1, first
         # L'initialisation /warm et les deux chargements complets sont les seuls documents.
         assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
                                        for row in pages[-2:]), (len(pages), groups)
     if mode == "cdn-render-guard":
         expected = ["style"]
-    first, second = (page["decisions"] for page in pages[-2:])
+    if mode == "cdn-render-referrer":
+        expected = ["script"]
+        assert first["css"]["exclusions"] == {"referent": 1}, first
     if mode == "cdn-render-build" or mode in CHUNKED:
         expected, budget = [], 0
         for key, kind, mime in (("css", "style", "text/css"), ("js", "script", "text/javascript")):
