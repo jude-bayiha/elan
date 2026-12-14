@@ -1,0 +1,180 @@
+"""Tests du journal local avec un dossier d'état jetable."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from elan_dl import journal
+from .test_browser_host import request
+
+PAGE = dict(type="page", page="0123456789abcdef" * 2, mode="actif", ttfb_ms=90, fcp_ms=200,
+            charge_ms=810, ressources=15, octets_visibles=985230, tailles_nulles=4,
+            prechargements=1, exclusions={"taille": 8, "hors_origine": 4})
+IMAGE = dict(type="image", page=PAGE["page"], issue="assemble", duree_ms=820, requetes=1,
+             octets_attendus=1520000, octets_initiaux=820000, octets_lus=760000,
+             octets_inseres=700000)
+PAGE_V2 = dict(PAGE, images_externes=4, preconnexions=2, retrouves=1, onglet_masque=0,
+               dns_ms=0, connexion_ms=23, attente_ms=62, exclusions={"partage": 3},
+               octets_retenus=100000, hors_budget=2, octets_hors_budget=1900000, supplement_768=1)
+IMAGE_V2 = dict(IMAGE, externe=1, temporisation=1, sonde_octets=65536)
+ELAN = Path(__file__).parents[1] / "elan"
+
+
+class JournalTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        env = patch.dict(os.environ, XDG_STATE_HOME=folder.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.path = journal.path()
+        self.previous = self.path.with_name(journal.PREVIOUS)
+        self.assertTrue(self.path.is_relative_to(Path(folder.name)))
+
+    def test_protocol_and_metrics(self):
+        for event in ({"type": "demarrage"}, PAGE, dict(PAGE, charge_ms=901, fcp_ms=0),
+                      dict(PAGE, mode="temoin", charge_ms=959, prechargements=0),
+                      IMAGE, dict(IMAGE, issue="original", octets_lus=140000, octets_inseres=0)):
+            self.assertTrue(request("journal", event=event))
+        self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        event = json.loads(self.path.read_text().splitlines()[1])
+        self.assertEqual(event.pop("schema"), 1)
+        self.assertTrue(event.pop("utc").endswith("+00:00"))
+        self.assertEqual(event, PAGE)
+        report = request("bilan")
+        self.assertEqual(report["modes"]["actif"]["charge_ms"], {"mediane_ms": 856, "p90_ms": 901, "n": 2})
+        self.assertEqual(report["modes"]["actif"]["fcp_ms"]["n"], 1)
+        self.assertEqual(report["modes"]["temoin"]["pages"], 1)
+        self.assertEqual(report["octets_inutilises"], 200000)
+        self.assertEqual(report["requetes"], 2)
+        self.assertEqual(report["assemblages"], 1)
+        self.assertEqual(report["images"], 2)
+        self.assertEqual(report["replis"], {journal.OUTCOMES["original"]: 1})
+        self.assertEqual(report["exclusions"][journal.SKIPS["taille"]], 24)
+
+    def test_new_schema_separates_history_and_initial_samples(self):
+        for event in (PAGE, IMAGE, PAGE_V2, IMAGE_V2,
+                      dict(IMAGE_V2, issue="rapide", octets_inseres=0, octets_lus=0, requetes=0,
+                           sonde_octets=0, temporisation=0)):
+            self.assertTrue(request("journal", event=event))
+        report = request("bilan")
+        self.assertEqual(report["schema"], 2)
+        self.assertEqual(report["anciens"], 2)
+        self.assertEqual(report["lignes_ignorees"], 0)
+        for k in ("images", "assemblages", "externes_assemblees", "temporisations", "rapides", "requetes"):
+            self.assertEqual(report[k], 1, k)
+        active = report["modes"]["actif"]
+        self.assertEqual(active["pages"], 1)
+        self.assertEqual(active["dns_ms"]["mediane_ms"], 0)
+        self.assertEqual(active["pages_hors_budget"], 1)
+        for k in ("images_externes", "preconnexions", "retrouves", "tailles_nulles", "ressources", *journal.BUDGET):
+            self.assertEqual(active[k], PAGE_V2[k], k)
+        self.assertIn("2 préconnexions", subprocess.check_output([ELAN, "--stats"], text=True))
+
+    def test_scheduler_schema_and_compatibility(self):
+        page = dict(PAGE_V2, mises_en_file=4, reprises=2, prioritaires=3, images_visibles_ms=741)
+        image = dict(IMAGE_V2, prioritaire=1, file_ms=230)
+        for event in (PAGE, PAGE_V2, IMAGE_V2, page, image):
+            self.assertTrue(request("journal", event=event))
+        for bad in (dict(page, reprises=5), dict(image, file_ms=2501), dict(image, prioritaire=2),
+                    dict(page, images_visibles_ms="https://prive.invalid"), dict(PAGE_V2, reprises=0)):
+            self.assertFalse(request("journal", event=bad))
+        report = request("bilan")
+        self.assertEqual(report["schema"], 3)
+        self.assertEqual(report["anciens"], 3)
+        self.assertEqual(report["lignes_ignorees"], 0)
+        active = report["modes"]["actif"]
+        self.assertEqual(active["images_visibles_ms"]["mediane_ms"], 741)
+        for key in ("mises_en_file", "reprises", "prioritaires"):
+            self.assertEqual(active[key], page[key])
+        self.assertIn("4 mises en file", subprocess.check_output([ELAN, "--stats"], text=True))
+
+    def test_coverage_is_strict_and_separate_from_history(self):
+        old = dict(PAGE_V2, mises_en_file=0, reprises=0, prioritaires=0, images_visibles_ms=0)
+        page = dict(old, icones=2, images_examinees=5, admissibles=2, nouvelles_admissions=1,
+                    exclusions={"cookie": 2, "partage_absent": 1},
+                    motifs_secondaires={"url_sensible": 1, "parametre_inconnu": 1})
+        image = dict(IMAGE_V2, prioritaire=1, file_ms=110, nouvelle_admission=1)
+        for event in (old, page, image, dict(image, issue="representation", octets_inseres=0)):
+            self.assertTrue(request("journal", event=event))
+        for bad in (dict(page, motifs_secondaires={"token=secret": 1}), dict(page, exclusions={"secret": 1}),
+                    dict(page, motifs_secondaires={"cookie": True}), dict(page, images_examinees=3),
+                    dict(page, motifs_secondaires={"cookie": 4}), dict(page, admissibles=6),
+                    dict(page, mode="temoin"), dict(page, icones=-1), dict(page, nouvelles_admissions=3),
+                    dict(page, motifs_secondaires="secret"), dict(image, nouvelle_admission=2)):
+            self.assertFalse(request("journal", event=bad))
+        report = request("bilan")
+        self.assertEqual((report["schema"], report["anciens"], report["lignes_ignorees"]), (4, 1, 0))
+        self.assertEqual(report["nouveaux_assemblages"], 1)
+        self.assertEqual(sum(report["exclusions"].values()), 3)
+        self.assertEqual(sum(report["motifs_secondaires"].values()), 2)
+        self.assertNotIn("secret", self.path.read_text())
+        text = subprocess.check_output([ELAN, "--stats"], text=True)
+        self.assertIn("2 admissibles sur 5", text)
+        self.assertIn("Autres obstacles", text)
+
+    def test_reject_invalid_extended_metrics(self):
+        for event in (dict(PAGE, images_externes=4), dict(PAGE_V2, onglet_masque=2),
+                      dict(PAGE_V2, supplement_768=3), dict(PAGE_V2, octets_retenus=384*1024+1),
+                      dict(PAGE_V2, octets_hors_budget=0), dict(PAGE_V2, hors_budget=49),
+                      dict(PAGE_V2, retrouves=2), dict(PAGE_V2, preconnexions=3),
+                      dict(IMAGE_V2, sonde_octets=500000), dict(IMAGE_V2, externe=True),
+                      dict(IMAGE_V2, temporisation=2), dict(PAGE_V2, connexion_ms="secret")):
+            self.assertFalse(request("journal", event=event))
+        self.assertFalse(self.path.exists())
+
+    def test_reject_unknown_secrets_and_non_numbers(self):
+        secret = "https://secret.invalid/?prive=1234"
+        for event in (None, [], {"type": "demarrage", "cookie": secret}, dict(PAGE, url=secret),
+                      dict(PAGE, page=secret), dict(PAGE, exclusions={secret: 2}), dict(PAGE, mode=secret),
+                      dict(IMAGE, issue=secret), dict(IMAGE, etag=secret), dict(IMAGE, octets_lus=-1),
+                      dict(IMAGE, requetes=True), dict(PAGE, charge_ms=1.2), dict(PAGE, ttfb_ms=2**70)):
+            with self.subTest(event=event):
+                self.assertFalse(request("journal", event=event))
+        self.assertFalse(self.path.exists())
+
+    def test_rollover_clear_and_damaged_line(self):
+        with patch.object(journal, "MAX_BYTES", 500):
+            for _ in range(3):
+                self.assertTrue(journal.record(PAGE))
+            self.assertTrue(self.previous.is_file())
+            self.assertEqual(journal.summary()["modes"]["actif"]["pages"], 2)
+        with self.path.open("ab") as stream:
+            stream.write(b"{garbage}\n")
+        report = journal.summary()
+        self.assertEqual(report["lignes_ignorees"], 1)
+        self.assertEqual(report["modes"]["actif"]["pages"], 2)
+        output = subprocess.check_output([ELAN, "--stats"], text=True)
+        self.assertIn("810 ms", output)
+        self.assertIn(str(self.path), output)
+        subprocess.run([ELAN, "--effacer-journal"], check=True, capture_output=True)
+        self.assertFalse(self.path.exists() or self.previous.exists())
+        self.assertEqual(journal.summary()["images"], 0)
+
+    def test_private_directory_and_regular_file_only(self):
+        self.path.parent.mkdir(mode=0o700)
+        other = self.path.parent / "personnel"
+        other.write_bytes(b"intact")
+        other.chmod(0o600)
+        for create in (self.path.symlink_to, self.path.hardlink_to):
+            create(other)
+            self.assertFalse(request("journal", event=PAGE))
+            self.assertFalse(request("bilan"))
+            self.assertTrue(request("ping"))
+            self.path.unlink()
+            self.assertEqual(other.read_bytes(), b"intact")
+        self.path.parent.chmod(0o755)
+        self.assertFalse(request("journal", event=PAGE))
+        self.assertFalse(self.path.exists())
+
+    def test_simultaneous_profiles(self):
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            self.assertTrue(all(pool.map(journal.record, [IMAGE] * 90)))
+        summary = journal.summary()
+        self.assertEqual(summary["images"], 90)
+        self.assertEqual(summary["lignes_ignorees"], 0)
