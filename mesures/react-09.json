@@ -1,0 +1,127 @@
+{
+  "module": "0.9.0",
+  "scenario": "cdn-render-react",
+  "navigateur": "Mozilla Firefox 162.0",
+  "protocole": "Deux origines HTTPS locales, profil neuf par double visite. Débit de corps partagé de 500 000 octets/s. La découverte des dépendances est retardée de 550 ms. Les mesures portent sur la seconde visite sauf visite_initiale_ms et premier_bouton_ms. Les volumes et fichiers ne comptent que les corps transférés par l’origine externe (CSS, JS, police si téléchargée), hors en-têtes et TLS. Clic de test à la fin du montage ou de l’hydratation, puis navigation interne avec import et appel de données retardés de 80 et 340 ms. Vérification du résultat toutes les 20 ms.",
+  "mesures": [
+    {
+      "serie": 1,
+      "mode": "temoin",
+      "visite_initiale_ms": 1342,
+      "premier_affichage_ms": 82,
+      "charge_ms": 1208,
+      "dom_ms": 1205,
+      "octets_seconde_visite": 203419,
+      "fichiers_seconde_visite": 2,
+      "anticipations": [],
+      "premier_bouton_ms": 1341,
+      "bouton_ms": 1207,
+      "transition_ms": 577,
+      "stabilisation_ms": 557
+    },
+    {
+      "serie": 1,
+      "mode": "actif",
+      "visite_initiale_ms": 1317,
+      "premier_affichage_ms": 60,
+      "charge_ms": 658,
+      "dom_ms": 654,
+      "octets_seconde_visite": 203419,
+      "fichiers_seconde_visite": 2,
+      "anticipations": [
+        "module",
+        "style"
+      ],
+      "premier_bouton_ms": 1316,
+      "bouton_ms": 656,
+      "transition_ms": 553,
+      "stabilisation_ms": 547
+    },
+    {
+      "serie": 2,
+      "mode": "actif",
+      "visite_initiale_ms": 1331,
+      "premier_affichage_ms": 63,
+      "charge_ms": 625,
+      "dom_ms": 620,
+      "octets_seconde_visite": 203419,
+      "fichiers_seconde_visite": 2,
+      "anticipations": [
+        "module",
+        "style"
+      ],
+      "premier_bouton_ms": 1329,
+      "bouton_ms": 624,
+      "transition_ms": 532,
+      "stabilisation_ms": 516
+    },
+    {
+      "serie": 2,
+      "mode": "temoin",
+      "visite_initiale_ms": 1343,
+      "premier_affichage_ms": 94,
+      "charge_ms": 1233,
+      "dom_ms": 1230,
+      "octets_seconde_visite": 203419,
+      "fichiers_seconde_visite": 2,
+      "anticipations": [],
+      "premier_bouton_ms": 1342,
+      "bouton_ms": 1232,
+      "transition_ms": 537,
+      "stabilisation_ms": 523
+    },
+    {
+      "serie": 3,
+      "mode": "temoin",
+      "visite_initiale_ms": 1348,
+      "premier_affichage_ms": 87,
+      "charge_ms": 1211,
+      "dom_ms": 1208,
+      "octets_seconde_visite": 203419,
+      "fichiers_seconde_visite": 2,
+      "anticipations": [],
+      "premier_bouton_ms": 1347,
+      "bouton_ms": 1210,
+      "transition_ms": 596,
+      "stabilisation_ms": 587
+    },
+    {
+      "serie": 3,
+      "mode": "actif",
+      "visite_initiale_ms": 1327,
+      "premier_affichage_ms": 97,
+      "charge_ms": 698,
+      "dom_ms": 693,
+      "octets_seconde_visite": 203419,
+      "fichiers_seconde_visite": 2,
+      "anticipations": [
+        "module",
+        "style"
+      ],
+      "premier_bouton_ms": 1326,
+      "bouton_ms": 696,
+      "transition_ms": 490,
+      "stabilisation_ms": 489
+    }
+  ],
+  "medianes": {
+    "actif": {
+      "premier_affichage_ms": 63,
+      "charge_ms": 658,
+      "dom_ms": 654,
+      "premier_bouton_ms": 1326,
+      "bouton_ms": 656,
+      "transition_ms": 532,
+      "stabilisation_ms": 516
+    },
+    "temoin": {
+      "premier_affichage_ms": 87,
+      "charge_ms": 1211,
+      "dom_ms": 1208,
+      "premier_bouton_ms": 1342,
+      "bouton_ms": 1210,
+      "transition_ms": 577,
+      "stabilisation_ms": 557
+    }
+  }
+}
