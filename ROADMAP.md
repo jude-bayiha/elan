@@ -4,10 +4,11 @@ L’objectif d’Élan est de rendre la partie visible d’une page utilisable l
 
 ## 1. Savoir où le temps est passé
 
-- [ ] Séparer les mesures du document, des feuilles CSS, des scripts, des polices, des images et des requêtes de données. Pour chaque famille, compter les ressources découvertes avant le premier affichage, les durées observables et les tailles indisponibles. Préserver les chargements parallèles dans l’analyse pour éviter d’additionner des temps qui se chevauchent.
+- [x] Séparer les mesures du document, des feuilles CSS, des scripts, des polices, des images et des requêtes de données. Le [panneau Rendu et le journal](docs/firefox.md#journal-local-de-firefox) distinguent les durées qui se chevauchent au sein de chaque famille.
 - [ ] Distinguer sur une page de test le temps de transfert d’un script et le temps consacré à son exécution. Vérifier les effets sur le premier affichage en faisant varier un seul délai à la fois.
-- [ ] Mesurer le moment où le contenu principal devient visible à l’aide de Largest Contentful Paint lorsque le navigateur le permet. Conserver une mesure distincte du premier affichage et compter les observations manquantes.
-- [ ] Distinguer les premières visites, les visites suivantes et les revalidations dans le banc d’essai, sans stocker les adresses dans le journal.
+- [x] Relever le plus grand élément affiché (LCP) au moment du bilan initial lorsque Firefox le permet. Garder cette durée et son nombre d’observations séparés du premier affichage.
+- [ ] Compléter le LCP provisoire au premier geste ou au masquage de la page. Compter séparément les observations manquantes.
+- [x] Distinguer les premières visites, les visites suivantes et les revalidations dans le banc d’essai, sans stocker les adresses dans le journal.
 - [ ] Construire trois pages locales reproductibles avec un article illustré, une galerie et une interface dont les ressources arrivent tard. Simuler des débits partagés et plusieurs latences.
 
 **Pour valider cette étape**, reproduire les temps de référence avec le mode témoin, préciser le nombre de mesures et publier des résultats agrégés sur données synthétiques.
@@ -15,7 +16,8 @@ L’objectif d’Élan est de rendre la partie visible d’une page utilisable l
 ## 2. Réduire l’attente avant le contenu visible
 
 - [ ] Tester la préparation d’une connexion sur les origines publiques utiles lorsque le coût de connexion est élevé.
-- [ ] Déterminer quand il vaut mieux laisser la priorité aux styles, aux polices et à l’image principale.
+- [x] Donner une priorité bornée au document, aux styles, aux polices et aux scripts. Vérifier le coût des préchargements sur une page à découverte tardive.
+- [ ] Mesurer le compromis entre l’attente des dépendances et le chargement de l’image principale sur des pages représentatives.
 - [ ] Comparer le budget de préchargement fixe à un budget adapté au débit et au taux de réutilisation. Commencer par simuler la décision sans télécharger de contenu supplémentaire.
 
 **Pour conserver une optimisation**, vérifier que le délai médian diminue sur les scénarios ciblés. Examiner également les visites lentes au 90e centile, le chargement complet et les octets envoyés par le serveur. Documenter toute régression.

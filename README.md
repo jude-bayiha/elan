@@ -30,14 +30,16 @@ L’installation ajoute les lanceurs et le moteur de messagerie native dans ton 
 ## Observer l’effet sur une page
 
 1. Ouvre une page dans le profil de test et consulte le panneau **Élan**. Repère le premier affichage et le délai de chargement des images visibles.
-2. Recharge la page dans le même onglet pour tester l’anticipation. Recommence en **mode témoin**, puis alterne les deux modes sur plusieurs séries.
-3. Consulte **Bilan local** ou exécute `./elan --stats`. Vérifie les délais, les requêtes admissibles et les octets supplémentaires inutilisés.
+2. Ouvre **Rendu** pour voir le transfert HTML et les requêtes en cours avant le premier affichage. Le tableau distingue les styles, les scripts, les polices, les images, les appels de données et les autres ressources.
+3. Recharge la page dans le même onglet pour tester l’anticipation. Recommence en **mode témoin**, puis alterne les deux modes sur plusieurs séries.
+4. Consulte **Bilan local** ou exécute `./elan --stats`. Vérifie les délais, les requêtes admissibles et les octets supplémentaires inutilisés.
 
 Un assemblage réussi indique que des octets reçus en parallèle ont servi. Le gain se mesure sur le délai d’affichage. Quand la connexion est saturée, chaque requête supplémentaire peut retarder le reste de la page. Les [essais sur serveur local](docs/essais.md) décrivent des cas favorables et défavorables.
 
 ## Comment ça fonctionne
 
-- [L’extension](firefox/) choisit des ressources publiques et limite les préchargements à trois fichiers et 384 Kio par page. L’ordonnanceur partage au plus deux requêtes de plage supplémentaires entre les onglets.
+- [L’extension](firefox/) peut anticiper les styles, les polices, les scripts classiques et les images admissibles. Les [règles de sélection](docs/firefox.md#ce-qui-change-pendant-la-navigation) limitent les préchargements à trois fichiers publics et 384 Kio par page.
+- [L’ordonnanceur](firefox/scheduler.js) partage au plus deux requêtes de plage supplémentaires entre les onglets. Il peut les différer brièvement pour laisser avancer le document et ses dépendances. Firefox garde la main sur l’analyse du HTML et l’exécution du JavaScript.
 - [Le moteur local](elan_dl/browser_host.py) calcule les bornes et vérifie les résultats. Firefox reste responsable du trafic de la page et peut poursuivre le transfert initial en cas d’erreur.
 - [Le téléchargeur autonome](docs/telechargements.md) traite les liens directs depuis GTK ou le terminal. Il sait vérifier une empreinte SHA-256.
 
