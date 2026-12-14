@@ -1,7 +1,7 @@
 {
   "navigateur": "Mozilla Firefox 162.0",
   "module": "0.4.0",
-  "protocole": "Deux origines HTTPS locales, un profil neuf par paire de visites. Le script qui découvre l’image est retardé de 520 ms à chaque visite. Débit de l’image limité à 500 000 octets/s. Décodage vérifié à chaque visite.",
+  "protocole": "Two local HTTPS origins and one fresh profile per pair of visits. The script that discovers the image waits 520 ms on each visit. Image throughput is capped at 500,000 bytes/s. Each visit verifies decoding.",
   "mesures": [
     {
       "serie": 1,

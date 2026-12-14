@@ -71,7 +71,7 @@ python3 -m tests.firefox_demo --https --zip cdn-render-app cdn-render-app-contro
 
 ## Rendering
 
-Install `fc-list` and a TrueType font under 260 KB containing the letter A, such as Caladea. The local server reads the font from `/usr/share/fonts`. The repository ships no font files.
+Install `fc-list` and a TrueType font of at most 260,000 bytes containing the letter A, such as Caladea. The local server reads the font from `/usr/share/fonts`. The repository ships no font files.
 
 ```bash
 python3 -m tests.firefox_demo --https --zip priority-html priority-script
@@ -110,7 +110,7 @@ The `query` variant adds a parameter on return. In `connect`, the stylesheet and
 These experiments illustrate trade-offs under controlled conditions. They cannot predict performance on a particular website.
 
 - [Version 0.5](../mesures/firefox-05.json) requested twenty 1.32 MiB images immediately at a shared 500,000 bytes/s. Only images 5 and 6 were visible. All three active runs prioritized them. Across six runs, median visible-image time fell from 17.185 to 12.039 s. Full load rose from 55.642 to 56.000 s with 107,732 extra server bytes at the median.
-- [Version 0.4](../mesures/firefox-04.json) alternated four pairs of fresh profiles with two visits each. A script revealed a 295,389-byte image on a second HTTPS origin after 520 ms at 500,000 bytes/s. On return, median load fell from 1,296 to 701.5 ms (45.9%) and first paint from 795 to 654.5 ms. Each visit fetched one image and checked decoding. Overlapping waits explains the gain. The `cdn-budget` test excludes a 492,268-byte image but counts it in the 768 KiB simulation.
+- [Version 0.4](../mesures/firefox-04.json) alternated four pairs of fresh profiles with two visits each. A script revealed a 295,389-byte image on a second HTTPS origin after 520 ms at 500,000 bytes/s. On return, median load fell from 1,296 to 701.5 ms (45.9%) and first paint from 795 to 654.5 ms. Each visit fetched one image and checked decoding. Overlapping waits explain the gain. The `cdn-budget` test excludes a 492,268-byte image but counts it in the 768 KiB simulation.
 - Six `shared-control` and `shared` runs excluded warm-up pages. Original and extra ranges shared 500,000 bytes/s. All three assemblies succeeded with 29,290 unused bytes per run. Median load was 3,180 ms in control and 3,203 ms in active mode. Three pairs cannot establish a reproducible difference.
 - [Firefox 162 over HTTPS](../mesures/firefox-https.json) ran three trials per configuration. At 768 KiB/s per request, median load fell from 2,174 to 1,331 ms and first paint from 406 to 386 ms. The server sent about 5.7% more image bytes. Without the cap, load rose from 401 to 427 ms.
 

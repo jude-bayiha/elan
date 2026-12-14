@@ -1,5 +1,5 @@
 {
-  "description": "Mesures locales Firefox 162, HTTP/1.1 sur TLS. Douze feuilles de style et une image PNG de 1 383 213 octets. Chaque passage démarre dans un profil neuf. Les lignes sont dans l’ordre des essais.",
+  "description": "Local Firefox 162 runs using HTTP/1.1 over TLS. Twelve stylesheets and one 1,383,213-byte PNG. Each run starts with a fresh profile. Rows follow execution order.",
   "mesures": [
     {
       "profil": "Firefox",

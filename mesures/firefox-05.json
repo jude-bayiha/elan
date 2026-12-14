@@ -1,6 +1,6 @@
 {
   "version": "0.5.0",
-  "protocole": "Firefox en profil jetable. Serveur HTTPS local HTTP/1.1. Vingt PNG de 1 383 213 octets avec débit d’image cumulé de 500 000 octets/s par essai. Les images 5 et 6 sont dans la fenêtre. Les autres sont sous la ligne de flottaison. Relevé indépendant des événements load, puis vérification du décodage des vingt images. Des profils de test ont fonctionné simultanément sur la même machine avec des serveurs indépendants.",
+  "protocole": "Disposable Firefox profiles and local HTTPS servers using HTTP/1.1. Twenty PNGs of 1,383,213 bytes share 500,000 bytes/s per run. Images 5 and 6 are visible and the rest are below the fold. Load events are measured independently before verifying all twenty decodes. Some test profiles ran concurrently on the same machine using independent servers.",
   "mesures": [
     {
       "mode": "actif",

@@ -29,9 +29,9 @@ def main():
     print(json.dumps({
         "navigateur": subprocess.check_output(["firefox", "--version"], text=True).strip(),
         "module": json.loads((ROOT / "firefox/manifest.json").read_text())["version"],
-        "protocole": "Deux origines HTTPS locales, un profil neuf par paire de visites. "
-                     "Le script qui découvre l’image est retardé de 520 ms à chaque visite. "
-                     "Débit de l’image limité à 500 000 octets/s. Décodage vérifié à chaque visite.",
+        "protocole": "Two local HTTPS origins and one fresh profile per pair of visits. The script "
+                     "that discovers the image waits 520 ms on each visit. Image throughput is capped "
+                     "at 500,000 bytes/s. Each visit verifies decoding.",
         "mesures": rows, "mediane_seconde_ms": times,
         "reduction_pct": round(100 * (1 - times["actif"] / times["temoin"]), 1),
     }, indent=2, ensure_ascii=False))

@@ -45,14 +45,14 @@ def main():
         "module": json.loads((ROOT / "firefox/manifest.json").read_text())["version"],
         "scenario": base,
         "navigateur": subprocess.check_output(["firefox", "--version"], text=True).strip(),
-        "protocole": "Deux origines HTTPS locales, profil neuf par double visite. Débit de corps partagé de "
-                     "500 000 octets/s. La découverte des dépendances est retardée de 550 ms. Les mesures "
-                     "portent sur la seconde visite sauf visite_initiale_ms et premier_bouton_ms. "
-                     "Les volumes et fichiers ne comptent que les corps transférés par l’origine externe "
-                     "(CSS, JS, police si téléchargée), hors en-têtes et TLS." +
-                     (" Clic de test à la fin du montage ou de l’hydratation, puis navigation interne "
-                      "avec import et appel de données retardés de 80 et 340 ms. Vérification du résultat "
-                      "toutes les 20 ms." if args.application else ""),
+        "protocole": "Two local HTTPS origins and one fresh profile per pair of visits. Response "
+                     "bodies share 500,000 bytes/s. Dependency discovery is delayed by 550 ms. "
+                     "Measurements cover the return visit except for visit_initiale_ms and "
+                     "premier_bouton_ms. File and byte counts cover only external response bodies "
+                     "(CSS, JS and any downloaded font), excluding headers and TLS." +
+                     (" A test click follows mounting or hydration. During internal navigation the "
+                     "import and data request are delayed by 80 and 340 ms respectively. The result is "
+                     "checked every 20 ms." if args.application else ""),
         "mesures": rows, "medianes": medians,
     }, ensure_ascii=False, indent=2))
 
