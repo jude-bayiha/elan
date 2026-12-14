@@ -62,5 +62,5 @@ const ElanRender = (() => {
       tronque: Number(truncated), familles: families};
   }
 
-  return {measure, classify};
+  return {measure, classify, union};
 })();

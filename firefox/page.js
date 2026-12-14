@@ -235,7 +235,7 @@
     visible.sort((a, b) => (timings.get(b.url)?.startTime || 0) - (timings.get(a.url)?.startTime || 0));
     const bytes = resources.reduce((sum, item) => sum + (item.transferSize || 0), nav?.transferSize || 0);
     const reused = new Set(visible.filter(item => !item.reason && requested.has(item.url)).map(item => item.url)).size;
-    await browser.runtime.sendMessage({op: "loaded", page, connections, preloads: requested.size,
+    const observed = await browser.runtime.sendMessage({op: "loaded", page, connections, preloads: requested.size,
       modules, modules_anticipes: modulesSent, controle_ms: firstHidden === Infinity ? initialControl() : 0,
       reused, visible, visibleMs, bytes, rendu, outcomes, limited, saveData, hidden: Number(firstHidden !== Infinity),
       ttfb: Math.round(nav?.responseStart || 0),
@@ -246,6 +246,7 @@
       load: Math.round(nav?.loadEventEnd || 0),
       paint: fcp,
       total: resources.length});
+    if (observed) ElanViews.watch(page, inView);
   }
   const later = () => setTimeout(() => report().catch(() => {}), 120);
   if (document.readyState === "complete") later();

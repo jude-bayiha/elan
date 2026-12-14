@@ -528,6 +528,8 @@ const waitReport = setInterval(async () => {
             button = {"paused": "toggle", "control": "control", "shared-control": "control", "cdn-control": "control",
                       "gallery-control": "control", "cdn-render-control": "control",
                       "cdn-render-build-control": "control", "nolog": "logging"}.get(mode)
+            if mode in rendu.APPS and mode.endswith("-control"):
+                button = "control"
             if button:
                 # Le panneau et le bouton sont ceux de l’extension. Le clic reste
                 # dans le profil éphémère et ouvre uniquement le site de test.
@@ -660,7 +662,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     assert counts["proposees"] == sent + sum(counts["non_lancees"].values()), counts
                 assert sum(g["nombre"] for g in page["rendu"]["familles"].values()) == page["ressources"], page
                 if mode in rendu.MODES:
-                    check = rendu.verify(mode, server.results, pages, cdn)
+                    check = rendu.verify(mode, server.results, pages, cdn, [e for e in events if e["type"] == "vue"])
                     return {"mode": mode, **server.results[-1], "visits": server.results,
                             "journal": events, "render_test": check}
                 if mode in PRIORITY:

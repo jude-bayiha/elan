@@ -9,7 +9,7 @@ import time
 
 BUILDS = ("cdn-render-build", "cdn-render-build-control")
 CHUNKED = ("cdn-render-chunked", "cdn-render-cors", "cdn-render-blind")
-APPS = ("cdn-render-react", "cdn-render-svelte")
+APPS = tuple("cdn-render-" + name + suffix for name in ("react", "svelte", "app") for suffix in ("", "-control"))
 MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard",
          "cdn-render-connect", "cdn-render-query", "cdn-render-referrer", *BUILDS, *CHUNKED, *APPS)
 APP = b'order.push("app");' + b' ' * 96000
@@ -18,6 +18,13 @@ APP = b'order.push("app");' + b' ' * 96000
 def app_data(mode):
     if mode not in APPS:
         return APP
+    mode = mode.removesuffix("-control")
+    if mode == "cdn-render-app":
+        return b'''const button=document.createElement("button");
+        button.textContent="Accueil";
+        button.onclick=async()=>{button.textContent=await window.nextView()};
+        document.getElementById("app").append(button);
+        order.push("app");''' + b" " * 96000
     if not os.environ.get("ELAN_FRAMEWORKS"):
         raise RuntimeError("Compiler les applications de test et définir ELAN_FRAMEWORKS comme dans docs/essais.md.")
     return (Path(os.environ["ELAN_FRAMEWORKS"]) / (mode.split("-")[-1] + ".js")).read_bytes()
@@ -27,12 +34,13 @@ def application(mode):
     if mode not in APPS:
         return ""
     # React doit garder le bouton du HTML initial. Svelte le crée au montage.
-    markup = "<button>Accueil</button>" if mode == "cdn-render-react" else ""
-    return f'<div id="app">{markup}</div>' + """
+    markup = "<button>Accueil</button>" if mode.startswith("cdn-render-react") else ""
+    return f'<div id="app">{markup}</div><p id="status"></p>' + """
 <script>
 const original = document.querySelector("#app button");
 window.nextView = async () => {
-  history.pushState(null, "", "/interne");
+  history.pushState(null, "", "/interne?filtre=secret-test");
+  document.getElementById("status").textContent = "Chargement";
   const {prefix} = await import("/details.mjs");
   return prefix + await (await fetch("/suite")).text();
 };
@@ -43,6 +51,7 @@ window.testRoute = async () => {
   for (let i = 0; i < 100 && button.textContent === "Accueil"; i++)
     await new Promise(resolve => setTimeout(resolve, 20));
   const ok = button.textContent === "Vue 2" && location.pathname === "/interne";
+  await new Promise(resolve => setTimeout(resolve, 420));
   history.replaceState(null, "", "/");
   return ok;
 };
@@ -119,6 +128,7 @@ onload=async()=>{{
         return server.app, "text/javascript"
     if mode in APPS and path in ("/details.mjs", "/suite"):
         server.route_requests.append(path)
+        time.sleep(.34 if path == "/suite" else .08)
         return (b'export const prefix="Vue ";', "text/javascript") if path == "/details.mjs" else (b"2", "text/plain")
     if path == "/theme.css":
         suffix = "?token=secret-test" if guard else ""
@@ -169,20 +179,29 @@ def serve(handler):
         handler.wfile.write(b"0\r\n\r\n")
 
 
-def verify(mode, visits, pages, cdn):
+def verify(mode, visits, pages, cdn, views):
     assert len(visits) == 2 and all(v["valid"] for v in visits), visits
     groups = pages[-1]["rendu"]["familles"]
     first, second = (page["decisions"] for page in pages[-2:])
     expected = ["script", "style"] if mode == "cdn-render" else []
     if mode in APPS:
-        expected = ["module", "style"]
+        control = mode.endswith("-control")
+        expected = [] if control else ["module", "style"]
         assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
-        assert first["js"]["retenues"] == 1, first
-        assert pages[-1]["modules_anticipes"] == 1
+        assert first["js"]["retenues"] == int(not control), first
+        assert pages[-1]["modules_anticipes"] == int(not control)
         assert all(p["modules"] == 1 and p["controle_ms"] > 0 for p in pages[-2:])
+        assert len(views) == 2, views
+        for view, page in zip(views, pages[-2:]):
+            assert view["schema"] == 7 and view["page"] == page["page"] and view["mode"] == page["mode"]
+            assert view["issue"] == "stable" and 0 < view["premier_ms"] <= view["controle_ms"] <= view["stable_ms"]
+            assert view["stable_ms"] >= 400 and view["actif_donnees_ms"] >= 300, view
+            assert view["js"] == view["modules"] == view["donnees"] == 1, view
         # L'initialisation /warm et les deux chargements complets sont les seuls documents.
         assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
                                        for row in pages[-2:]), (len(pages), groups)
+    else:
+        assert not views, views
     if mode == "cdn-render-guard":
         expected = ["style"]
     if mode == "cdn-render-referrer":

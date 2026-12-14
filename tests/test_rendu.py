@@ -9,6 +9,7 @@ import unittest
 class RenderTest(unittest.TestCase):
     def check(self, test):
         script = (Path(__file__).parents[1] / "firefox/rendu.js").read_text()
+        script += (Path(__file__).parents[1] / "firefox/views.js").read_text()
         fixture = """
 function assert(value) { if (!value) throw new Error("Mesure incorrecte"); }
 const item = (name, initiatorType, startTime, responseEnd, transferSize = 0) =>
@@ -17,6 +18,28 @@ const hints = new Map([["theme","style"],["bundle","script"],["webfont","font"]]
 """
         run = subprocess.run(["gjs", "-c", script + fixture + test], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_internal_view_counts_only_its_own_requests(self):
+        self.check("""
+const rows=[item("before", "script", 20, 140), item("route.mjs?secret", "script", 105, 145, 15),
+  item("bundle","script",120,170,80), item("plain.js","script",200,220),
+  item("data.js", "fetch", 140, 180, 12), item("api", "xmlhttprequest", 160, 240),
+  item("after","script",300,620)];
+const view=ElanViews.summary(rows,new Set(["bundle"]),100,550,119,320,340,true,"stable");
+assert(view.modules === 2 && view.js === 3 && view.donnees === 2 && view.ressources === 5);
+assert(view.actif_js_ms === 85 && view.actif_donnees_ms === 100 && view.octets_visibles === 107);
+assert(view.premier_ms === 19 && view.controle_ms === 220 && view.stable_ms === 240 && view.duree_ms === 450);
+assert(!JSON.stringify(view).includes("secret") && view.tronque === 1);
+const cut=ElanViews.summary([],new Set(),10,9000,0,0,0,false,"expiration");
+assert(cut.duree_ms === 8000 && cut.stable_ms === 0);
+""")
+
+    def test_anchor_is_not_a_route(self):
+        self.check("""
+const key=(hash,search="")=>ElanViews.locationKey({pathname:"/a",search,hash});
+assert(key("") === key("#lecture") && key("#/articles") !== key("#/details"));
+assert(key("#!/one") !== key("#!/two") && key("","?p=1") !== key("","?p=2"));
+""")
 
     def test_overlap_and_redaction(self):
         self.check("""

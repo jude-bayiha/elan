@@ -116,6 +116,9 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = state(d.tabId);
   tab.layoutTimer = null;
   tab.stats = fresh(true);
+  tab.transfers = new Map();
+  tab.view = null;
+  tab.sequence = 0;
   critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
     html: true, until: performance.now() + 1800});
   tab.candidates = [];
@@ -207,6 +210,58 @@ browser.webRequest.onHeadersReceived.addListener(d => {
 browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
+
+// Après le bilan initial, ne suivre que les bornes des requêtes de l'onglet.
+// Un import ou un fetch peut débuter avant la remise du message de changement.
+const dynamic = {urls: http, types: [...dependencies.types, "xmlhttprequest"]};
+browser.webRequest.onBeforeRequest.addListener(d => {
+  const tab = tabs.get(d.tabId);
+  if (!enabled || !tab?.stats.logged || d.frameId !== 0 || d.incognito) return;
+  if (tab.transfers.size < 256) tab.transfers.set(d.requestId, d.timeStamp);
+}, dynamic);
+function endTransfer(d) {
+  const tab = tabs.get(d.tabId);
+  if (tab?.transfers?.delete(d.requestId) && tab.view) scheduler.wake();
+}
+browser.webRequest.onCompleted.addListener(endTransfer, dynamic);
+browser.webRequest.onErrorOccurred.addListener(endTransfer, dynamic);
+browser.webRequest.onBeforeRedirect.addListener(endTransfer, dynamic);
+
+function inFlight(tab) {
+  for (const start of tab.transfers.values()) if (start >= tab.view.epoch - 16) return true;
+  return false;
+}
+browser.tabs.onUpdated.addListener((id, change) => {
+  const stats = tabs.get(id)?.stats;
+  if (!enabled || !stats?.logged || !change.url) return;
+  browser.tabs.sendMessage(id, {op: "view-location", page: stats.page}, {frameId: 0}).catch(() => {});
+}, {properties: ["url"]});
+
+function handleView(tab, msg) {
+  const stats = tab.stats;
+  if (!stats.logged || msg.page !== stats.page || !Number.isSafeInteger(msg.seq)) return;
+  if (msg.op === "view-start" && msg.seq > tab.sequence && Number.isFinite(msg.epoch)) {
+    tab.sequence = msg.seq;
+    tab.view = {epoch: msg.epoch, since: performance.now(), waits: 0};
+    stats.viewActive = true;
+    return true;
+  }
+  if (!tab.view || msg.seq !== tab.sequence) return;
+  if (msg.op === "view-busy") return inFlight(tab);
+  if (msg.op !== "view-end") return;
+  const {waits} = tab.view;
+  tab.view = null;
+  stats.viewActive = false;
+  scheduler.wake();
+  if (msg.measurement) {
+    const result = {...msg.measurement, type: "vue", page: stats.page, mode: control ? "temoin" : "actif",
+      attentes_images: waits};
+    stats.viewCount = (stats.viewCount || 0) + 1;
+    stats.lastView = result;
+    record(result);
+  }
+  return true;
+}
 
 // Lire la géométrie uniquement pour les requêtes déjà admises. Une réponse
 // tardive d'un ancien document ne peut ni lancer ni modifier un transfert.
@@ -513,7 +568,9 @@ function changeMode(op, ids) {
   for (const finish of starts.values()) finish(null);
   waiting.length = 0;
   cooldown.clear();
-  for (const tab of tabs.values()) {
+  for (const [id, tab] of tabs) {
+    if (tab.stats.logged) browser.tabs.sendMessage(id,
+      {op: "view-stop", page: tab.stats.page}, {frameId: 0}).catch(() => {});
     clearTimeout(tab.layoutTimer);
     forgetHints(tab);
   }
@@ -549,6 +606,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   const tab = tabs.get(sender.tab.id);
   if (!tab?.stats.observed) return;
+  if (msg.op?.startsWith("view-")) return Promise.resolve(handleView(tab, msg));
   if (msg.op === "loaded" && !tab.stats.logged && tab.stats.page === msg.page) {
     const {paint, load, total, preloads, bytes, ttfb, unknown, rendu, controle_ms, modules, modules_anticipes} = msg;
     if (!rendu.html_ms && tab.stats.documentMs) rendu.html_ms = tab.stats.documentMs;
