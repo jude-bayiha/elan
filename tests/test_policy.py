@@ -141,3 +141,55 @@ const one = p.predict(rows,rows,true,new Set());
 check(one.files.map(i=>i.as),["style","script"]);
 check(one.stats.supplement_768,0);
 """)
+
+    def test_public_render_versions_and_font_types(self):
+        self.check("""
+for (const search of ["?version=2026.12.3","?v=0acf12DE","?ver=ff009a2bca90"]) {
+  check(p.query(search,false),null);
+  check(p.buildVersion(search),true);
+  check(!!p.query(search,true),true);
+}
+for (const search of ["?v=0acf12DE&v=2","?version=1&token=x","?v=aaaabbbb","?ver=123456789abde",
+                     "?v=1234%2Fabcd","?t=123abcde","?version=abcdef00&lang=en"])
+  check(!!p.query(search,false),true);
+const source={external:true,url:"https://cdn.invalid/font.woff",origin:"https://cdn.invalid"};
+const headers={"content-type":"application/font-woff","cache-control":"public","access-control-allow-origin":"*",
+  "content-length":"65536"};
+const font=(h={},s={})=>p.dependency("font",{...source,...s},{...headers,...h});
+check(font().item.added,true);
+check(font({}, {url:"https://cdn.invalid/file.html"}).reason,"format");
+check(font({}, {external:false}).reason,"meme_origine");
+check(font({}, {refresh:true}).reason,"revalidation");
+for(const [extra, code] of [[{"content-length":"0"},"taille_inconnue"],[{"content-length":"abc"},"taille_inconnue"],
+  [{"cache-control":"max-age=42"},"public_absent"],[{"cache-control":"private"},"prive"],
+  [{"access-control-allow-origin":""},"partage_absent"],[{"set-cookie":"x"},"cookie_reponse"],
+  [{"access-control-allow-credentials":"true"},"partage_identifiants"],[{"content-range":"bytes 1-2/4"},"plage_inattendue"]])
+  check(font(extra).reason,code);
+""")
+
+    def test_missing_length_and_preconnect_only(self):
+        self.check("""
+const src={url:"https://cdn.invalid/index.js",external:true,origin:"https://cdn.invalid"};
+const h={"content-type":"text/javascript","cache-control":"public","access-control-allow-origin":"*"};
+const item=p.dependency("script",src,h).item;
+check(item.measured,true);
+const node={url:src.url,as:"script",anonymous:true,late:true,encoded:100};
+function plan(items,nodes,outcomes) {
+  const reasons=[];
+  const result=p.predict(items,nodes,true,new Set(),(item,why)=>reasons.push(why));
+  check(reasons,outcomes);
+  return result;
+}
+check(plan([item],[node],[null]).stats.octets_retenus,100);
+check(plan([item],[{...node,encoded:0}],["taille_inconnue"]).files.length,0);
+check(plan([item],[{...node,encoded:410000}],["budget"]).stats.supplement_768,1);
+check(plan([item],[{...node,anonymous:false}],["anonyme_absent"]).origins.length,1);
+check(plan([item],[{...node,reason:"nonce"}],["nonce"]).origins.length,0);
+check(plan([item],[],["sans_element"]).files.length,0);
+check(plan([item,item],[node],["doublon","doublon"]).files.length,0);
+check(plan([item],[node,node],["doublon"]).files.length,0);
+const blocked=p.dependency("script",src,{...h,"content-length":"100","access-control-allow-origin":""}).item;
+const early=plan([blocked],[node],["partage_absent"]);
+check(early.origins.length,1);
+check(early.files.length,0);
+""")

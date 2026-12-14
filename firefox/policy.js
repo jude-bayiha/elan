@@ -7,8 +7,18 @@ const ElanPolicy = (() => {
   const sensitive = /^(token|access_token|auth|authorization|key|api_key|apikey|secret|signature|sig|hmac|expires|policy|key-pair-id|x-amz-.+|x-goog-.+|session|sessionid|jsessionid|jwt)$/i;
   const version = /^\d{1,10}(?:\.\d{1,5}){0,3}$/;
 
+  // Une version de déploiement courte, seule dans la chaîne de paramètres.
+  function buildVersion(search) {
+    const match = /^\?(v|ver|version)=([a-fA-F0-9.]+)$/.exec(search);
+    if (!match) return false;
+    const value = match[2];
+    return (match[1] === "version" && version.test(value)) ||
+      (/^[a-f0-9]{8,12}$/i.test(value) && /[a-f]/i.test(value) && /\d/.test(value));
+  }
+
   function query(search, image) {
     if (!search) return null;
+    if (!image && buildVersion(search)) return null;
     const pairs = search.slice(1).split("&");
     if (pairs.some(pair => sensitive.test(pair.split("=", 1)[0]))) return "url_sensible";
     if (pairs.length > 8 || search.length > 192) return "parametres_nombreux";
@@ -103,6 +113,36 @@ const ElanPolicy = (() => {
     return null;
   }
 
+  // Traiter uniquement les réponses complètes du document principal.
+  // Une origine peut être préconnectée sans être autorisée à précharger un fichier.
+  function dependency(as, source, h) {
+    const reason = cache(h);
+    if (reason) return {reason};
+    if (source.refresh) return {reason: "revalidation"};
+    if ("content-range" in h) return {reason: "plage_inattendue"};
+    const other = source.external, isPublic = explicit(h);
+    if (!other && (as !== "style" || source.extendedQuery)) return {reason: "meme_origine"};
+    if ((as !== "style" || source.extendedQuery || varies(h)) && !isPublic) return {reason: "public_absent"};
+    if (varies(h) && !source.accept) return {reason: "accept_incompatible"};
+    const blocked = other ? sharing(h) : null;
+    if (blocked && (blocked !== "partage_absent" || as === "font")) return {reason: blocked};
+    const mime = (h["content-type"] || "").split(";")[0].trim().toLowerCase();
+    const legacyFont = as === "font" && (
+      (mime === "application/font-woff" && /\.woff(\?|$)/i.test(source.url)) ||
+      (mime === "application/x-font-ttf" && /\.ttf(\?|$)/i.test(source.url)));
+    if ((as === "script" && !/^(text|application)\/(java|ecma)script$/.test(mime)) ||
+        (as === "font" && !legacyFont && !/^font\/(woff2?|ttf|otf)$/.test(mime)) ||
+        (as === "style" && mime !== "text/css")) return {reason: "format"};
+    const total = Number(h["content-length"]);
+    // Sans longueur annoncée, l'unique mesure de la réponse par Firefox
+    // pourra servir de borne pour le budget, uniquement sur un CDN public.
+    const measured = !("content-length" in h) && other && isPublic && !blocked;
+    if (!measured && (!Number.isSafeInteger(total) || total <= 0)) return {reason: "taille_inconnue"};
+    return {item: {url: source.url, origin: source.origin, as, total: measured ? 0 : total,
+      external: other, share: !blocked, explicit: isPublic, measured,
+      added: !!(legacyFont || measured || source.buildVersion)}};
+  }
+
   // Même sans partage inter-origines, connaître les autres obstacles évite
   // de surestimer ce qu'apporterait un changement de ce seul critère.
   function segmentation(total, h) {
@@ -120,42 +160,66 @@ const ElanPolicy = (() => {
   }
 
   const preloadBudget = 384 * 1024;
-  function predict(candidates, visible, hasPageKey, previousFonts) {
-    const appeared = new Map(visible.map(node => [node.url, node]));
+  function predict(candidates, visible, hasPageKey, previousFonts, decide = () => {}, truncated = false) {
+    const appeared = new Map();
+    for (const node of visible) {
+      const first = appeared.get(node.url);
+      if (!first) appeared.set(node.url, node);
+      else if (node.as !== "image") appeared.set(node.url, {...node, reason: "doublon"});
+    }
     const origins = new Map();
     const files = new Map();
     const oversized = [];
     let budget = preloadBudget;
     // Donner la priorité aux ressources découvertes tardivement par le navigateur.
-    const byURL = new Map(candidates.map(item => [item.url, item]));
+    const byURL = new Map(), duplicates = new Set();
+    for (const item of candidates) {
+      if (byURL.has(item.url)) duplicates.add(item.url);
+      byURL.set(item.url, item);
+    }
+    for (const item of candidates) {
+      const node = appeared.get(item.url);
+      if (duplicates.has(item.url)) decide(item, "doublon");
+      else if (!node || node.as !== item.as) decide(item, truncated ? "limite_dom" : "sans_element");
+    }
     const rank = {style: 0, font: 1, script: 2, image: 3};
     const selected = new Set(), fonts = new Set();
     const limited = as => (as === "font" || as === "script") && selected.has(as);
     const ordered = [...appeared.values()].sort((a, b) => rank[a.as] - rank[b.as]);
     for (const node of ordered) {
       const item = byURL.get(node.url);
-      if (!item || node.as !== item.as) continue;
+      if (!item || node.as !== item.as || duplicates.has(item.url)) continue;
+      if (node.reason) { decide(item, node.reason); continue; }
       const origin = item.origin;
       if (item.external && origins.size < 2 && !origins.has(origin)) {
         origins.set(origin, {origin, anonymous: node.anonymous});
       }
-      if (!hasPageKey || !node.late || files.size === 3 || !item.share ||
-          (item.external && !node.anonymous) ||
-          (item.url.includes("?") && !(item.external && node.anonymous && item.explicit))) continue;
+      if (!item.share) { decide(item, "partage_absent"); continue; }
+      if (item.external && !node.anonymous) { decide(item, "anonyme_absent"); continue; }
+      if (item.url.includes("?") && !(item.external && node.anonymous && item.explicit)) {
+        decide(item, "public_absent"); continue;
+      }
+      if (!hasPageKey) { decide(item, "page_parametree"); continue; }
+      if (!node.late) { decide(item, "precoce"); continue; }
+      const total = item.measured ? node.encoded : item.total;
+      if (!Number.isSafeInteger(total) || total <= 0) { decide(item, "taille_inconnue"); continue; }
       // Firefox sait réutiliser une police en mémoire sans requête HTTP.
       // Une seconde visite doit confirmer qu'elle a vraiment été redemandée.
       if (item.as === "font") {
         if (fonts.size < 4) fonts.add(item.url);
-        if (!previousFonts.has(item.url)) continue;
+        if (!previousFonts.has(item.url)) { decide(item, "confirmation_police"); continue; }
       }
-      if (limited(item.as)) continue;
-      if (item.total > budget) {
-        oversized.push(item);
+      if (limited(item.as)) { decide(item, "quota_famille"); continue; }
+      if (files.size === 3) { decide(item, "quota_fichiers"); continue; }
+      if (total > budget) {
+        oversized.push({total, as: item.as});
+        decide(item, "budget");
         continue;
       }
-      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous});
+      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous, added: !!item.added});
+      decide(item, null);
       selected.add(item.as);
-      budget -= item.total;
+      budget -= total;
     }
     // Simuler le double du budget sans envoyer de requête supplémentaire. Les
     // fichiers réellement prioritaires et le plafond de trois restent inchangés.
@@ -174,5 +238,5 @@ const ElanPolicy = (() => {
     return {stats, fonts, origins: [...origins.values()], files: [...files.values()]};
   }
 
-  return {query, request, cache, explicit, varies, sharing, segmentation, predict};
+  return {query, buildVersion, request, cache, explicit, varies, sharing, dependency, segmentation, predict};
 })();
