@@ -623,7 +623,11 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert pages and pages[-1]["charge_ms"] == server.results[-1]["load"], (server.stats, server.results, events)
                 page = pages[-1]
                 assert page["mode"] == ("temoin" if button == "control" else "actif"), page
-                assert page["schema"] == 5, page
+                assert page["schema"] == 6, page
+                for key, counts in page["decisions"].items():
+                    assert counts["examinees"] == counts["retenues"] + sum(counts["exclusions"].values()), counts
+                    sent = page["rendu"]["familles"][key]["anticipes"]
+                    assert counts["proposees"] == sent + sum(counts["non_lancees"].values()), counts
                 assert sum(g["nombre"] for g in page["rendu"]["familles"].values()) == page["ressources"], page
                 if mode in rendu.MODES:
                     check = rendu.verify(mode, server.results, pages, cdn)

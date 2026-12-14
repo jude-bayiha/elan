@@ -103,7 +103,7 @@ DEPENDENCY_SKIPS = {
         "public_absent", "cache_valide", "variation", "accept_incompatible", "partage_absent",
         "partage_limite", "partage_identifiants", "politique_origine", "taille_inconnue",
         "plage_inattendue", "cache", "statut", "format", "reseau", "redirection", "economie")},
-    "methode": "méthode autre que GET", "entetes_absents": "en-têtes indisponibles",
+    "expiration": "observation expirée", "methode": "méthode autre que GET", "entetes_absents": "en-têtes indisponibles",
     "en_cours": "en cours au relevé", "revalidation": "requête conditionnelle",
     "meme_origine": "même origine que le document", "limite_reponses": "limite de réponses atteinte",
     "masquee": "onglet masqué", "page_parametree": "page avec paramètres",
@@ -229,7 +229,7 @@ def valid(event):
                 and event.get("onglet_masque", 0) <= 1
                 and event.get("reprises", 0) <= event.get("mises_en_file", 0)
                 and event.get("octets_retenus", 0) <= 384 * 1024
-                and event.get("hors_budget", 0) <= 48
+                and event.get("hors_budget", 0) <= (176 if "decisions" in event else 48)
                 and event.get("supplement_768", 0) <= min(3, event.get("hors_budget", 0))
                 and bool(event.get("hors_budget")) == bool(event.get("octets_hors_budget"))
                 and event["tailles_nulles"] <= event["ressources"] and event["prechargements"] <= 3)

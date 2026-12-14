@@ -76,18 +76,27 @@
       ranks: msg.urls.map(url => ranks.get(url) ?? 1)});
   });
   const requested = new Map();
+  const outcomes = previous.filter(item => item.as !== "image").map(() => "sans_entete");
   let connections = 0;
   function begin() {
     if (!document.head) return false;
-    if (firstHidden !== Infinity || navigator.connection?.saveData) return true;
+    if (firstHidden !== Infinity || navigator.connection?.saveData) {
+      outcomes.fill(firstHidden !== Infinity ? "masquee" : "economie");
+      return true;
+    }
     const seen = new Set(Array.from(document.querySelectorAll("link[href],img[src],script[src]"),
       e => e.href || e.currentSrc || e.src));
     const known = new Set();
     for (const href of seen) {
       try { known.add(new URL(href).origin); } catch (_) {}
     }
+    let index = 0;
     for (const item of previous) {
-      if (seen.has(item.url)) continue;
+      const slot = item.as === "image" ? -1 : index++;
+      if (seen.has(item.url)) {
+        if (slot >= 0) outcomes[slot] = "deja_connue";
+        continue;
+      }
       const origin = new URL(item.url).origin;
       if (origin !== location.origin && !item.anonymous) continue;
       const link = document.createElement("link");
@@ -98,6 +107,7 @@
       link.href = item.url;
       document.head.append(link);
       requested.set(item.url, item.as);
+      if (slot >= 0) outcomes[slot] = null;
       known.add(origin);
     }
     for (const {origin, anonymous} of origins) {
@@ -130,26 +140,54 @@
     const resources = entries.slice();
     disconnect();
     removeEventListener("pagehide", disconnect);
-    const collect = !start.measureOnly && firstHidden === Infinity && !navigator.connection?.saveData;
-    const timings = new Map(resources.map(item => [item.name, item]));
+    const saveData = !!navigator.connection?.saveData;
+    const collect = !start.measureOnly && firstHidden === Infinity && !saveData;
+    const timings = new Map(), repeated = new Set();
+    for (const entry of resources) {
+      if (timings.has(entry.name)) repeated.add(entry.name);
+      timings.set(entry.name, entry);
+    }
     const hints = new Map(requested);
     const visible = [];
     const nodes = document.querySelectorAll('link[rel~="stylesheet"],script[src],img');
-    let examined = 0, visibleMs = 0;
+    let examined = 0, visibleMs = 0, images = 0, dependencies = 0, limited = truncated;
     const lateAt = (nav?.responseStart || 0) + 80;
-    function candidate(url, as, anonymous) {
-      if (!collect || visible.length >= 48 || !url || url.length > 4096 || !/^https?:/.test(url)) return;
+    function candidate(url, as, anonymous, reason = null) {
+      if (!collect || !url || url.length > 4096 || !/^https?:/.test(url)) return;
+      const image = as === "image";
       let u;
       try { u = new URL(url); } catch (_) { return; }
-      if (u.username || u.password || u.hash) return;
-      if ((as === "script" || as === "font" || u.search) &&
-          (u.protocol !== "https:" || u.origin === location.origin || !anonymous ||
-           ElanPolicy.query(u.search, as === "image"))) return;
-      const late = requested.has(url) || timings.get(url)?.startTime >= lateAt;
-      visible.push({url, late, as, anonymous});
+      if (u.username || u.password || ElanPolicy.query(u.search, image)) return;
+      if (image && (u.hash || (u.search && (u.protocol !== "https:" || u.origin === location.origin || !anonymous)))) return;
+      if ((as === "script" || as === "font") && (u.protocol !== "https:" || u.origin === location.origin)) return;
+      if (u.hash) { u.hash = ""; url = u.href; reason = "fragment"; }
+      if (image && ++images > 48) return;
+      if (!image && ++dependencies > 320) { limited = true; return; }
+      const timing = timings.get(url);
+      if (!image && !reason && !timing && !requested.has(url)) reason = "sans_chrono";
+      const late = requested.has(url) || timing?.startTime >= lateAt;
+      const encoded = !image && !truncated && !repeated.has(url) && timing?.transferSize > 0 &&
+        timing.responseEnd > 0 ? timing.encodedBodySize : 0;
+      visible.push({url, late, as, anonymous, reason, encoded});
+    }
+    function excluded(node, script, url) {
+      if (node.integrity) return "integrite";
+      if (node.crossOrigin === "use-credentials") return "identifiants";
+      if (node.disabled) return "desactive";
+      if (!script) return node.media && !matchMedia(node.media).matches ? "media" : null;
+      const type = (node.type || "").trim().toLowerCase();
+      if (node.hasAttribute("nonce")) return "nonce";
+      if (node.referrerPolicy) return "referent";
+      if (type === "module" || node.noModule) return "module";
+      if (node.async) return "asynchrone";
+      if (node.fetchPriority === "low") return "priorite_basse";
+      if (!["", "text/javascript", "application/javascript"].includes(type)) return "type_script";
+      if (!timings.has(url)) return "sans_chrono";
+      if (!nav?.domContentLoadedEventEnd || timings.get(url).startTime > nav.domContentLoadedEventEnd) return "apres_dom";
+      return null;
     }
     for (const node of nodes) {
-      if (++examined > 320) break;
+      if (++examined > 320) { limited = true; break; }
       const image = node.tagName === "IMG", script = node.tagName === "SCRIPT";
       const url = node.href || node.currentSrc || node.src;
       const as = image ? "image" : script ? "script" : "style";
@@ -159,29 +197,23 @@
         if (!node.naturalWidth || !inView(node)) continue;
         visibleMs = Math.max(visibleMs, completed.get(node) || 0);
         if (node.loading === "lazy" || node.srcset || node.closest("picture")) continue;
-      } else if (script) {
-        // Une indication de chargement ne crée aucun élément script et ne
-        // modifie ni l'ordre d'exécution ni les attributs de la page.
-        const type = (node.type || "").trim().toLowerCase();
-        if (node.async || node.noModule || node.hasAttribute("nonce") || node.referrerPolicy ||
-            node.fetchPriority === "low" || !["", "text/javascript", "application/javascript"].includes(type) ||
-            !nav?.domContentLoadedEventEnd || !(timings.get(url)?.startTime <= nav.domContentLoadedEventEnd)) continue;
-      } else if (node.media && !matchMedia(node.media).matches) continue;
-      if (node.integrity || node.crossOrigin === "use-credentials" || node.disabled) continue;
-      candidate(url, as, node.crossOrigin === "anonymous");
+        if (node.crossOrigin === "use-credentials") continue;
+      }
+      candidate(url, as, node.crossOrigin === "anonymous", image ? null : excluded(node, script, url));
     }
-    // N'apprendre qu'une police réellement demandée par le navigateur.
     // Un preload seul ne prouve pas que la police a servi à la page.
     if (collect) for (const entry of resources) {
-      if (requested.has(entry.name) || entry.initiatorType === "link" || entry.startTime > (nav?.loadEventStart || 0)) continue;
-      if (ElanRender.classify(entry, hints) === "polices") candidate(entry.name, "font", true);
+      if (ElanRender.classify(entry, hints) !== "polices") continue;
+      const reason = requested.has(entry.name) || entry.initiatorType === "link" ? "police_prechargee" :
+        entry.startTime > (nav?.loadEventStart || 0) ? "police_tardive" : null;
+      candidate(entry.name, "font", true, reason);
     }
     const rendu = ElanRender.measure(resources, nav, fcp, lcp, truncated, hints, requested);
     visible.sort((a, b) => (timings.get(b.url)?.startTime || 0) - (timings.get(a.url)?.startTime || 0));
     const bytes = resources.reduce((sum, item) => sum + (item.transferSize || 0), nav?.transferSize || 0);
-    const reused = new Set(visible.filter(item => requested.has(item.url)).map(item => item.url)).size;
+    const reused = new Set(visible.filter(item => !item.reason && requested.has(item.url)).map(item => item.url)).size;
     await browser.runtime.sendMessage({op: "loaded", page, connections, preloads: requested.size,
-      reused, visible, visibleMs, bytes, rendu, hidden: Number(firstHidden !== Infinity),
+      reused, visible, visibleMs, bytes, rendu, outcomes, limited, saveData, hidden: Number(firstHidden !== Infinity),
       ttfb: Math.round(nav?.responseStart || 0),
       dns: duration(nav?.domainLookupEnd, nav?.domainLookupStart),
       connect: duration(nav?.connectEnd, nav?.connectStart),

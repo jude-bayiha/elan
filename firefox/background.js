@@ -22,7 +22,7 @@ const waiting = [];
 let starting = true;
 const http = ["https://*/*", "http://*/*"];
 const dependencies = {urls: http, types: ["stylesheet", "font", "script"]};
-const scope = {urls: http, types: ["image", ...dependencies.types]};
+const scope = {urls: http, types: ["image"]};
 
 function ask(message) {
   return new Promise(resolve => {
@@ -62,12 +62,13 @@ const ready = ask({op: "ping"}).then(ok => {
 
 function fresh(observed = false) {
   return {page: crypto.randomUUID().replaceAll("-", ""), exclusions: {}, logged: false, observed,
+    decisions: ElanChoices.create(),
     queued: 0, resumed: 0, renderWaits: 0, prioritized: 0, served: 0, critical: 0, hidden: false, saveData: false,
     icons: 0, examined: 0, eligible: 0, added: 0, secondary: {}, external: 0, connections: 0, reused: 0, slowdowns: 0,
     split: 0, extra: 0, bytes: 0, fallback: 0, preloads: 0, total: 0, load: 0, paint: 0};
 }
 function state(id) {
-  if (!tabs.has(id)) tabs.set(id, {stats: fresh(), key: "", learned: [], candidates: [], fonts: new Set(),
+  if (!tabs.has(id)) tabs.set(id, {stats: fresh(), key: "", learned: [], candidates: [], dependencies: [], fonts: new Set(),
     site: "", origins: [], expires: 0});
   return tabs.get(id);
 }
@@ -77,6 +78,10 @@ function forgetHints(tab) {
   tab.learned = [];
   tab.fonts.clear();
   tab.candidates = [];
+  if (!tab.stats.logged) {
+    for (const item of tab.dependencies) ElanChoices.decide(tab.stats, item, "expiration");
+  }
+  tab.dependencies = [];
   tab.site = tab.key = "";
   tab.expires = 0;
 }
@@ -114,6 +119,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
     html: true, until: performance.now() + 1800});
   tab.candidates = [];
+  tab.dependencies = [];
   // Ne pas retenir les adresses d'une page interrompue ou jamais terminée.
   clearTimeout(tab.expiry);
   tab.expiry = setTimeout(() => forgetHints(tab), 600000);
@@ -131,6 +137,9 @@ function startPage(id, url, msg) {
     tab.stats.saveData = msg.saveData;
     const key = url.search ? "" : url.origin + url.pathname;
     const sameSite = tab.site === url.origin && Date.now() < tab.expires;
+    const stop = !key ? "page_parametree" : Date.now() >= tab.expires ? "expiration" :
+      !sameSite || tab.key !== key ? "chemin_change" : msg.hidden ? "masquee" : msg.saveData ? "economie" : null;
+    if (!control) ElanChoices.proposals(tab.stats, tab.learned, stop);
     if (!sameSite || !key || tab.key !== key) {
       tab.learned = [];
       tab.fonts.clear();
@@ -176,7 +185,10 @@ function finishCritical(d) {
     // document diffusé par morceaux. Garder une mesure réseau de secours.
     item.stats.documentMs = Math.max(0, Math.round(d.timeStamp - item.firstByte));
   }
-  if (!item.html) item.stats.critical--;
+  if (!item.html) {
+    item.stats.critical--;
+    ElanChoices.finish(item, d, tabs.get(item.tabId));
+  }
   scheduler.wake();
 }
 browser.webRequest.onBeforeRequest.addListener(d => {
@@ -184,8 +196,14 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   if (!enabled || control || d.incognito || d.frameId !== 0 || !stats?.observed || stats.logged ||
       critical.has(d.requestId)) return;
   stats.critical++;
-  critical.set(d.requestId, {stats, tabId: d.tabId});
+  critical.set(d.requestId, ElanChoices.begin(d, stats));
 }, dependencies);
+browser.webRequest.onBeforeSendHeaders.addListener(d => {
+  ElanChoices.request(critical.get(d.requestId), d);
+}, dependencies, ["requestHeaders"]);
+browser.webRequest.onHeadersReceived.addListener(d => {
+  ElanChoices.response(critical.get(d.requestId), d, mapHeaders);
+}, dependencies, ["responseHeaders"]);
 browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
@@ -229,22 +247,21 @@ browser.webRequest.onBeforeSendHeaders.addListener(d => {
   if (!enabled || control || d.tabId < 0 || d.incognito || d.frameId !== 0 || d.method !== "GET") return;
   const stats = tabs.get(d.tabId)?.stats;
   if (!stats?.observed) return;
-  const image = d.type === "image" ? stats : null;
   const u = new URL(d.url);
   // Firefox peut demander sa propre icône plusieurs fois par navigation.
-  if (image && u.pathname === "/favicon.ico") {
+  if (u.pathname === "/favicon.ico") {
     if (!stats.logged) stats.icons++;
     return;
   }
-  if (image && !stats.logged) stats.examined++;
-  if (!d.documentUrl) return skip(image, "origine_absente");
+  if (!stats.logged) stats.examined++;
+  if (!d.documentUrl) return skip(stats, "origine_absente");
   const source = new URL(d.documentUrl);
   const external = u.origin !== source.origin;
-  if (external && image && !stats.logged) stats.external++;
-  const {reasons, refresh, extendedQuery, accept} = ElanPolicy.request(u, external, !!image, d.requestHeaders);
+  if (external && !stats.logged) stats.external++;
+  const {reasons, refresh, extendedQuery, accept} = ElanPolicy.request(u, external, true, d.requestHeaders);
   if (external && (u.protocol !== "https:" || source.protocol !== "https:")) reasons.push("origine_http");
   if (refresh && u.protocol !== "https:") reasons.push("condition_http");
-  if (reasons.length) return exclude(image, reasons);
+  if (reasons.length) return exclude(stats, reasons);
   pending.set(d.requestId, {url: d.url, origin: u.origin, site: source.origin, stats, external, refresh, extendedQuery, accept});
 }, scope, ["requestHeaders"]);
 
@@ -261,7 +278,7 @@ function inspectResponse(d) {
   pending.delete(d.requestId);
   const tab = tabs.get(d.tabId);
   if (!enabled || control || !original || original.url !== d.url || original.stats !== tab?.stats) return;
-  const stats = d.type === "image" ? tab.stats : null;
+  const stats = tab.stats;
   if (d.fromCache) return skip(stats, "cache");
   if (d.statusCode === 304) return skip(stats, "cache_valide");
   if (d.statusCode >= 300 && d.statusCode < 400) return skip(stats, "redirection");
@@ -275,23 +292,13 @@ function inspectResponse(d) {
   if (expanded && !explicit) return skip(stats, "public_absent");
   if (varies && !original.accept) return skip(stats, "accept_incompatible");
   const mime = (h["content-type"] || "").split(";")[0].trim().toLowerCase();
-  const image = d.type === "image" && /^image\/(jpeg|png|webp|avif|gif)$/.test(mime);
-  const css = d.type === "stylesheet" && mime === "text/css";
-  const script = d.type === "script" && /^(text|application)\/(java|ecma)script$/.test(mime);
-  const font = d.type === "font" && /^font\/(woff2?|ttf|otf)$/.test(mime);
+  if (!/^image\/(jpeg|png|webp|avif|gif)$/.test(mime)) return skip(stats, "format");
   const total = Number(h["content-length"]);
   const external = original.external;
-  if ((script || font) && (!external || !explicit || original.refresh ||
-      ElanPolicy.sharing(h) || h["content-range"])) return;
   const sharing = external && ElanPolicy.sharing(h);
-  const share = !sharing;
-  if (!original.refresh && (css || image || font || script) && Number.isSafeInteger(total) && total > 0 && !tab.stats.logged && tab.candidates.length < 64) {
-    // Sans partage explicite, seule l'origine d'une ressource publique déjà
-    // affichée pourra être préconnectée. Aucune seconde requête HTTP.
-    tab.candidates.push({url: d.url, origin: original.origin, external, share, explicit, total,
-      as: css ? "style" : font ? "font" : script ? "script" : "image"});
+  if (!original.refresh && Number.isSafeInteger(total) && total > 0 && !stats.logged && tab.candidates.length < 64) {
+    tab.candidates.push({url: d.url, origin: original.origin, external, share: !sharing, explicit, total, as: "image"});
   }
-  if (!image) return skip(stats, "format");
   const reasons = ElanPolicy.segmentation(total, h);
   if (sharing) reasons.unshift(sharing);
   const medium = total < 1048576;
@@ -309,8 +316,7 @@ function inspectResponse(d) {
   if (blocked(key)) return skip(stats, "attente");
   accelerate(d, stats, total, h.etag, external, key, mime, added, varies ? original.accept : "");
 }
-browser.webRequest.onHeadersReceived.addListener(inspectResponse, dependencies, ["responseHeaders"]);
-browser.webRequest.onHeadersReceived.addListener(d => inspectResponse(d), {urls: http, types: ["image"]},
+browser.webRequest.onHeadersReceived.addListener(inspectResponse, scope,
   ["blocking", "responseHeaders"]);
 
 // Le flux original continue de s’afficher. On ne complète sa fin que si toutes les
@@ -362,6 +368,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
     scheduler.remove(job, slow);
     if (issue !== "assemble" && issue !== "rapide") stats.fallback++;
     if (!control) record({type: "image", page: stats.page, issue,
+      dependances_en_cours: job.dependencies || 0,
       attente_rendu: Number(!!job.renderWait), nouvelle_admission: Number(added), file_ms: job.wait || 0, prioritaire: Number(!!job.priority),
       externe: Number(external), temporisation: Number(slow), sonde_octets: offset,
       duree_ms: Math.round(duration), requetes: requests,
@@ -415,6 +422,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
         if (elapsed < 160) return;
         if (total * elapsed < cursor * 1200) return fallback("rapide");
       }
+      if (job.readyAt === null) job.dependencies = stats.critical;
       scheduler.ready(job);
       return;
     }
@@ -481,8 +489,9 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
   }
 }
 
-function learn(tab, visible) {
-  const result = ElanPolicy.predict(tab.candidates, visible, !!tab.key, tab.fonts);
+function learn(tab, visible, truncated) {
+  const result = ElanPolicy.predict([...tab.dependencies, ...tab.candidates], visible, !!tab.key, tab.fonts,
+    (item, reason) => ElanChoices.decide(tab.stats, item, reason), truncated);
   tab.fonts = result.fonts;
   tab.origins = result.origins;
   tab.learned = result.files;
@@ -490,6 +499,7 @@ function learn(tab, visible) {
   clearTimeout(tab.expiry);
   tab.expiry = setTimeout(() => forgetHints(tab), 600000);
   tab.candidates = [];
+  tab.dependencies = [];
   return result.stats;
 }
 
@@ -545,10 +555,20 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});
     const budget = {octets_retenus: 0, hors_budget: 0, octets_hors_budget: 0, supplement_768: 0};
-    if (!control && !msg.hidden) Object.assign(budget, learn(tab, msg.visible));
-    else forgetHints(tab);
+    ElanChoices.sent(tab.stats, msg.outcomes);
+    for (const job of critical.values()) {
+      if (!job.html && job.stats === tab.stats) ElanChoices.decide(tab.stats, job, job.reason || "en_cours");
+    }
+    if (!control && !msg.hidden && !msg.saveData) {
+      Object.assign(budget, learn(tab, msg.visible, msg.limited));
+    } else {
+      for (const item of tab.dependencies) {
+        ElanChoices.decide(tab.stats, item, msg.hidden ? "masquee" : "economie");
+      }
+      forgetHints(tab);
+    }
     record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
-      rendu, attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
+      rendu, decisions: tab.stats.decisions, attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
       prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,
       ttfb_ms: ttfb, fcp_ms: paint, charge_ms: load, ressources: total,
       octets_visibles: bytes, tailles_nulles: unknown, prechargements: preloads,
