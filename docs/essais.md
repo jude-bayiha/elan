@@ -22,7 +22,28 @@ python3 -m tests.firefox_demo --https --zip shared-control shared shared shared-
 
 Le mode `--zip` charge une copie du module instrumentée pour les tests, via Marionette sur une adresse locale temporaire du profil jetable. Il teste le fonctionnement sans les préférences de débogage du lanceur dédié et sans augmenter le plafond HTTP/1.1. Le ZIP à installer dans le profil habituel ne contient aucun code de test.
 
-## Rendu du document et des dépendances avec Élan 0.7
+## Démarrage et changement de vue avec React et Svelte
+
+Ces deux essais facultatifs utilisent les [applications de test](../tests/frameworks/). Ils nécessitent les mêmes outils HTTPS et la même police que les essais de rendu ci-dessous. La préparation initiale nécessite Node.js, npm et une connexion au registre de paquets. Les dépendances et les fichiers produits restent dans un dossier temporaire, hors de l’extension.
+
+```bash
+atelier=$(mktemp -d)
+cp tests/frameworks/* "$atelier/"
+(
+  set -e
+  cd "$atelier"
+  npm install --ignore-scripts --no-audit --no-fund react@19.1.1 react-dom@19.1.1 svelte@5.38.10 esbuild@0.25.10
+  node compile.mjs
+  ./node_modules/.bin/esbuild react.jsx svelte.js --bundle --minify --format=esm --jsx=automatic --outdir=dist
+)
+ELAN_FRAMEWORKS="$atelier/dist" python3 -m tests.firefox_demo --https --zip cdn-render-react cdn-render-svelte
+```
+
+Le profil Firefox jetable ne contacte que les serveurs locaux. React doit rendre interactif le bouton livré dans le HTML sans le remplacer. Svelte doit le créer dans un conteneur vide. À chaque visite, un clic après le relevé initial change le chemin, importe un second module et demande des données. Le bouton doit afficher « Vue 2 » sans rechargement du document.
+
+Les tests vérifient que le CSS tardif est préchargé au deuxième passage et que chaque module et appel de données est demandé une seule fois par visite. Le journal doit écarter le module d’entrée du préchargement et distinguer les deux chargements complets de la page de préparation. Les changements de vue internes ne produisent aucune ligne de page supplémentaire. Ces vérifications portent sur le fonctionnement des deux exemples. Elles ne mesurent ni le temps d’hydratation ni la rapidité de navigation interne.
+
+## Rendu du document et des dépendances
 
 Ces scénarios nécessitent aussi `fc-list` et une police TrueType système de moins de 260 ko couvrant la lettre A, par exemple Caladea. Le serveur local lit la police depuis `/usr/share/fonts`. Le dépôt ne contient aucun fichier de police.
 
@@ -35,6 +56,8 @@ python3 -m tests.mesure_rendu
 Dans les deux premiers cas, le serveur attend le début de la requête d’image puis retient la fin du HTML ou le corps du script pendant 320 ms. Le test vérifie que l’image arrive correctement et qu’aucune plage supplémentaire ne part avant la libération du document ou du script.
 
 Le [scénario de rendu](../tests/rendu.py) utilise deux origines HTTPS locales. Le serveur partage 500 000 octets/s entre les corps de réponse. Un script retarde de 550 ms la découverte d’une feuille de style et d’un script public. Chaque requête de la seconde origine attend aussi 65 ms. La page vérifie la couleur appliquée, le chargement de la police, la réponse d’un appel Fetch et l’ordre exact d’exécution des scripts. Le serveur compte les demandes de chaque fichier. Les variantes `private` et `guard` vérifient respectivement les réponses privées et le couple formé par un script avec empreinte d’intégrité et une URL de police contenant un paramètre sensible.
+
+### Résultats avec Élan 0.7
 
 Les [six doubles visites sur Firefox 162](../mesures/rendu-07.json) alternent l’ordre des modes sur trois séries. Chaque double visite commence dans un profil neuf. Les temps sont des médianes en millisecondes.
 

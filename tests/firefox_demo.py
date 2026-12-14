@@ -433,6 +433,8 @@ def sample(mode, debug=False, secure=False, test_zip=False):
             server.ranges = cdn.ranges
             if mode in rendu.MODES:
                 cdn.font = rendu.font_data()
+                cdn.app = rendu.app_data(mode)
+                cdn.route_requests = server.route_requests = []
                 cdn.assets = [[], []]
                 cdn.visits = server.results
                 cdn.shaper = server.shaper
@@ -622,7 +624,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
             raw = journal.read_text() if journal.exists() else ""
             assert all(marker not in raw for marker in ("127.0.0.1", "image.png", "test=present", "secret-test", "original-test",
                                                         server.image_tag.strip('"'), "theme.css", "probe.ttf", "app.js", "0a4c17bf",
-                                                        "customer", "fit=cover", "v=20261214", "http://", "https://"))
+                                                        "customer", "fit=cover", "v=20261214", "http://", "https://",
+                                                        "/interne", "details.mjs", "/suite"))
             events = [json.loads(line) for line in raw.splitlines()]
             if mode in ("direct", "direct-fast", "no-host", "blocked"):
                 assert not events, events

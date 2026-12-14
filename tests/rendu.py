@@ -2,15 +2,51 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
 
 BUILDS = ("cdn-render-build", "cdn-render-build-control")
 CHUNKED = ("cdn-render-chunked", "cdn-render-cors", "cdn-render-blind")
+APPS = ("cdn-render-react", "cdn-render-svelte")
 MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard",
-         "cdn-render-connect", "cdn-render-query", *BUILDS, *CHUNKED)
+         "cdn-render-connect", "cdn-render-query", *BUILDS, *CHUNKED, *APPS)
 APP = b'order.push("app");' + b' ' * 96000
+
+
+def app_data(mode):
+    if mode not in APPS:
+        return APP
+    if not os.environ.get("ELAN_FRAMEWORKS"):
+        raise RuntimeError("Compiler les applications de test et définir ELAN_FRAMEWORKS comme dans docs/essais.md.")
+    return (Path(os.environ["ELAN_FRAMEWORKS"]) / (mode.split("-")[-1] + ".js")).read_bytes()
+
+
+def application(mode):
+    if mode not in APPS:
+        return ""
+    # React doit garder le bouton du HTML initial. Svelte le crée au montage.
+    markup = "<button>Accueil</button>" if mode == "cdn-render-react" else ""
+    return f'<div id="app">{markup}</div>' + """
+<script>
+const original = document.querySelector("#app button");
+window.nextView = async () => {
+  history.pushState(null, "", "/interne");
+  const {prefix} = await import("/details.mjs");
+  return prefix + await (await fetch("/suite")).text();
+};
+window.testRoute = async () => {
+  const button = document.querySelector("#app button");
+  if (!button || (original && button !== original) || button.textContent !== "Accueil") return false;
+  button.click();
+  for (let i = 0; i < 100 && button.textContent === "Accueil"; i++)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  const ok = button.textContent === "Vue 2" && location.pathname === "/interne";
+  history.replaceState(null, "", "/");
+  return ok;
+};
+</script>"""
 
 
 def font_data():
@@ -28,6 +64,7 @@ def body(handler):
     guard = mode == "cdn-render-guard"
     path = handler.path.split("?")[0]
     if path == "/":
+        order = "début,attente,fin,app" if mode in APPS else "début,attente,app,fin"
         reload = "" if server.results else "location.reload();"
         if not server.results and mode == "cdn-render-query":
             reload = 'location.replace("/?edition=secret-test");'
@@ -35,12 +72,12 @@ def body(handler):
 <script>
 const order=["début"];
 const ready=fetch("/data").then(r=>r.text());
-</script><body><script src="/wait.js"></script>
+</script><body>{application(mode)}<script src="/wait.js"></script>
 <h1 id="titre">AAA</h1><script>
 order.push("fin");
 onload=async()=>{{
   const loaded=await document.fonts.load("28px Probe","A");
-  const ok=loaded.length===1 && await ready==="ok" && order.join() === "début,attente,app,fin" &&
+  const ok=loaded.length===1 && await ready==="ok" && order.join() === "{order}" &&
     getComputedStyle(document.getElementById("titre")).color==="rgb(0, 100, 90)";
   setTimeout(async()=>{{
     const nav=performance.getEntriesByType("navigation")[0];
@@ -50,8 +87,9 @@ onload=async()=>{{
       const entry=found[0];
       return found.length===1 && entry.transferSize && entry.responseEnd ? entry.encodedBodySize : 0;
     }}
+    const routeOK=!window.testRoute || await window.testRoute();
     await fetch("/result",{{method:"POST",body:JSON.stringify({{
-      valid:ok, load:Math.round(nav.loadEventEnd), paint:Math.round(paint?.startTime||0),
+      valid:ok && routeOK, load:Math.round(nav.loadEventEnd), paint:Math.round(paint?.startTime||0),
       sizes:{{css:measured("/theme.css"),js:measured("/app.js")}},
       preloads:[...document.querySelectorAll("link[rel=preload]")].map(n=>n.as).sort()
     }})}});
@@ -67,13 +105,17 @@ onload=async()=>{{
         css = "theme.css?version=3.8.1" if mode in BUILDS else "theme.css"
         js = "app.js?v=0a4c17bf" if mode in BUILDS else "app.js"
         cross = "" if mode == "cdn-render-connect" else ' crossorigin="anonymous"'
+        module = ' type="module"' if mode in APPS else ""
         markup = (f'<link rel="stylesheet"{cross} href="{origin}{css}">'
-                  f'<script{cross} src="{origin}{js}"{integrity}></script>')
+                  f'<script{module}{cross} src="{origin}{js}"{integrity}></script>')
         return ('order.push("attente");document.write(' + json.dumps(markup) + ');').encode(), "text/javascript"
     if path == "/data":
         return b"ok", "text/plain"
     if path == "/app.js":
-        return APP, "text/javascript"
+        return server.app, "text/javascript"
+    if mode in APPS and path in ("/details.mjs", "/suite"):
+        server.route_requests.append(path)
+        return (b'export const prefix="Vue ";', "text/javascript") if path == "/details.mjs" else (b"2", "text/plain")
     if path == "/theme.css":
         suffix = "?token=secret-test" if guard else ""
         return (b"@font-face{font-family:Probe;src:url('/probe.ttf" + suffix.encode() +
@@ -125,6 +167,13 @@ def verify(mode, visits, pages, cdn):
     assert len(visits) == 2 and all(v["valid"] for v in visits), visits
     groups = pages[-1]["rendu"]["familles"]
     expected = ["script", "style"] if mode in ("cdn-render", "cdn-render-build", "cdn-render-chunked") else []
+    if mode in APPS:
+        expected = ["style"]
+        assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
+        assert pages[-2]["decisions"]["js"]["exclusions"].get("module") == 1, pages[-2]["decisions"]
+        # L'initialisation /warm et les deux chargements complets sont les seuls documents.
+        assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
+                                       for row in pages[-2:]), (len(pages), groups)
     if mode == "cdn-render-guard":
         expected = ["style"]
     first, second = (page["decisions"] for page in pages[-2:])
