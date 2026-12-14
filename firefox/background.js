@@ -19,7 +19,6 @@ const scheduler = new ImageScheduler({blocked, documentBusy() {
   return false;
 }});
 const waiting = [];
-const preloadBudget = 384 * 1024;
 let starting = true;
 const http = ["https://*/*", "http://*/*"];
 const dependencies = {urls: http, types: ["stylesheet", "font", "script"]};
@@ -246,7 +245,7 @@ browser.webRequest.onBeforeSendHeaders.addListener(d => {
   if (external && (u.protocol !== "https:" || source.protocol !== "https:")) reasons.push("origine_http");
   if (refresh && u.protocol !== "https:") reasons.push("condition_http");
   if (reasons.length) return exclude(image, reasons);
-  pending.set(d.requestId, {url: d.url, site: source.origin, stats, external, refresh, extendedQuery, accept});
+  pending.set(d.requestId, {url: d.url, origin: u.origin, site: source.origin, stats, external, refresh, extendedQuery, accept});
 }, scope, ["requestHeaders"]);
 
 function forget(d, reason) {
@@ -283,13 +282,14 @@ function inspectResponse(d) {
   const total = Number(h["content-length"]);
   const external = original.external;
   if ((script || font) && (!external || !explicit || original.refresh ||
-      ElanPolicy.sharing(h) || total > preloadBudget || h["content-range"])) return;
+      ElanPolicy.sharing(h) || h["content-range"])) return;
   const sharing = external && ElanPolicy.sharing(h);
   const share = !sharing;
   if (!original.refresh && (css || image || font || script) && Number.isSafeInteger(total) && total > 0 && !tab.stats.logged && tab.candidates.length < 64) {
     // Sans partage explicite, seule l'origine d'une ressource publique déjà
     // affichée pourra être préconnectée. Aucune seconde requête HTTP.
-    tab.candidates.push({url: d.url, external, share, explicit, total, as: css ? "style" : font ? "font" : script ? "script" : "image"});
+    tab.candidates.push({url: d.url, origin: original.origin, external, share, explicit, total,
+      as: css ? "style" : font ? "font" : script ? "script" : "image"});
   }
   if (!image) return skip(stats, "format");
   const reasons = ElanPolicy.segmentation(total, h);
@@ -482,61 +482,15 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
 }
 
 function learn(tab, visible) {
-  const appeared = new Map(visible.map(node => [node.url, node]));
-  const origins = new Map();
-  const files = new Map();
-  const oversized = [];
-  let budget = preloadBudget;
-  // Donner la priorité aux ressources découvertes tardivement par le navigateur.
-  const byURL = new Map(tab.candidates.map(item => [item.url, item]));
-  const rank = {style: 0, font: 1, script: 2, image: 3};
-  const selected = new Set(), fonts = new Set();
-  const ordered = [...appeared.values()].sort((a, b) => rank[a.as] - rank[b.as]);
-  for (const node of ordered) {
-    const item = byURL.get(node.url);
-    if (!item || node.as !== item.as) continue;
-    const origin = new URL(item.url).origin;
-    if (item.external && origins.size < 2 && !origins.has(origin)) {
-      origins.set(origin, {origin, anonymous: node.anonymous});
-    }
-    if (!tab.key || !node.late || files.size === 3 || !item.share ||
-        (item.external && !node.anonymous) ||
-        (item.url.includes("?") && !(item.external && node.anonymous && item.explicit))) continue;
-    // Firefox sait réutiliser une police en mémoire sans requête HTTP.
-    // Une seconde visite doit confirmer qu'elle a vraiment été redemandée.
-    if (item.as === "font") {
-      if (fonts.size < 4) fonts.add(item.url);
-      if (!tab.fonts.has(item.url)) continue;
-    }
-    if (["script", "font"].includes(item.as) && selected.has(item.as)) continue;
-    if (item.total > budget) {
-      oversized.push(item.total);
-      continue;
-    }
-    files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous});
-    selected.add(item.as);
-    budget -= item.total;
-  }
-  tab.fonts = fonts;
-  tab.origins = [...origins.values()];
-  tab.learned = [...files.values()];
+  const result = ElanPolicy.predict(tab.candidates, visible, !!tab.key, tab.fonts);
+  tab.fonts = result.fonts;
+  tab.origins = result.origins;
+  tab.learned = result.files;
   tab.expires = Date.now() + 600000;
   clearTimeout(tab.expiry);
   tab.expiry = setTimeout(() => forgetHints(tab), 600000);
   tab.candidates = [];
-  // Simuler le double du budget sans envoyer de requête supplémentaire. Les
-  // fichiers réellement prioritaires et le plafond de trois restent inchangés.
-  let remaining = budget + preloadBudget, additional = 0;
-  for (const size of oversized) {
-    if (additional + files.size >= 3) break;
-    if (size <= remaining) {
-      remaining -= size;
-      additional++;
-    }
-  }
-  return {octets_retenus: preloadBudget - budget, hors_budget: oversized.length,
-    octets_hors_budget: oversized.reduce((acc, size) => Math.min(Number.MAX_SAFE_INTEGER, acc + size), 0),
-    supplement_768: additional};
+  return result.stats;
 }
 
 function changeMode(op, ids) {

@@ -102,3 +102,42 @@ check(p.segmentation(1100,{}),["trop_petite","plages_absentes","etag_absent"]);
         decisions.update(re.findall(r'skip\(\w+, "([a-z_]+)"\)', bg))
         self.assertGreater(len(decisions), 35)
         self.assertFalse(decisions - journal.SKIPS.keys())
+
+    def test_render_priority_and_font_cache(self):
+        self.check("""
+const make = (as, i) => ({url:"https://cdn.invalid/" + i, origin:"https://cdn.invalid",
+  total:122880, as, share:true, explicit:true, external:true, late:true, anonymous:true});
+const items = ["image","script","script","font","font","style"].map(make);
+const plan = (items, prior = new Set(), key = true) => p.predict(items, items, key, prior);
+const types = result => result.files.map(file => file.as);
+const first = plan(items);
+check(types(first),["style","script","image"]);
+check(first.origins.length,1);
+const second = plan(items, first.fonts);
+check(types(second),["style","font","script"]);
+check(second.stats.octets_retenus,368640);
+check(JSON.stringify(second.stats).includes("cdn.invalid"),false);
+check(types(plan(items,first.fonts,false)),[]);
+const noFont = plan(items.filter(i => i.as !== "font"),first.fonts);
+check(types(plan(items,noFont.fonts)),["style","script","image"]);
+check(types(p.predict([],items,true,first.fonts)),[]);
+for (const invalid of [{late:false},{anonymous:false},{share:false}]) {
+  check(types(plan(items.map(i => ({...i,...invalid})),first.fonts)),[]);
+}
+""")
+
+    def test_render_budget_applies_to_all_families(self):
+        self.check("""
+const rows = ["style","script","script","image"].map((as,i) => ({
+  url:"https://public.invalid/" + i, origin:"https://public.invalid",
+  as, total:[240,184,160,100][i] * 1024, share:true, explicit:true,
+  anonymous:true, external:true, late:true
+}));
+const result = p.predict(rows,rows,true,new Set());
+check(result.files.map(i=>i.as),["style","image"]);
+check(result.stats,{octets_retenus:340*1024,hors_budget:2,octets_hors_budget:344*1024,supplement_768:1});
+rows[3].as = "script";
+const one = p.predict(rows,rows,true,new Set());
+check(one.files.map(i=>i.as),["style","script"]);
+check(one.stats.supplement_768,0);
+""")

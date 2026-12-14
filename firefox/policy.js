@@ -1,7 +1,7 @@
 "use strict";
 
-// Les décisions ne renvoient que des codes fixes. Ne jamais utiliser le nom
-// ou la valeur d'un paramètre comme clé de mesure.
+// Seuls des nombres et des codes fixes peuvent alimenter les mesures.
+// Les adresses nécessaires à la prédiction restent dans Firefox.
 const ElanPolicy = (() => {
   const dimension = /^(w|h|width|height|quality|q|dpr)$/;
   const sensitive = /^(token|access_token|auth|authorization|key|api_key|apikey|secret|signature|sig|hmac|expires|policy|key-pair-id|x-amz-.+|x-goog-.+|session|sessionid|jsessionid|jwt)$/i;
@@ -119,5 +119,60 @@ const ElanPolicy = (() => {
     return reasons;
   }
 
-  return {query, request, cache, explicit, varies, sharing, segmentation};
+  const preloadBudget = 384 * 1024;
+  function predict(candidates, visible, hasPageKey, previousFonts) {
+    const appeared = new Map(visible.map(node => [node.url, node]));
+    const origins = new Map();
+    const files = new Map();
+    const oversized = [];
+    let budget = preloadBudget;
+    // Donner la priorité aux ressources découvertes tardivement par le navigateur.
+    const byURL = new Map(candidates.map(item => [item.url, item]));
+    const rank = {style: 0, font: 1, script: 2, image: 3};
+    const selected = new Set(), fonts = new Set();
+    const limited = as => (as === "font" || as === "script") && selected.has(as);
+    const ordered = [...appeared.values()].sort((a, b) => rank[a.as] - rank[b.as]);
+    for (const node of ordered) {
+      const item = byURL.get(node.url);
+      if (!item || node.as !== item.as) continue;
+      const origin = item.origin;
+      if (item.external && origins.size < 2 && !origins.has(origin)) {
+        origins.set(origin, {origin, anonymous: node.anonymous});
+      }
+      if (!hasPageKey || !node.late || files.size === 3 || !item.share ||
+          (item.external && !node.anonymous) ||
+          (item.url.includes("?") && !(item.external && node.anonymous && item.explicit))) continue;
+      // Firefox sait réutiliser une police en mémoire sans requête HTTP.
+      // Une seconde visite doit confirmer qu'elle a vraiment été redemandée.
+      if (item.as === "font") {
+        if (fonts.size < 4) fonts.add(item.url);
+        if (!previousFonts.has(item.url)) continue;
+      }
+      if (limited(item.as)) continue;
+      if (item.total > budget) {
+        oversized.push(item);
+        continue;
+      }
+      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous});
+      selected.add(item.as);
+      budget -= item.total;
+    }
+    // Simuler le double du budget sans envoyer de requête supplémentaire. Les
+    // fichiers réellement prioritaires et le plafond de trois restent inchangés.
+    let remaining = budget + preloadBudget, additional = 0;
+    for (const {total, as} of oversized) {
+      if (additional + files.size >= 3) break;
+      if (total <= remaining && !limited(as)) {
+        selected.add(as);
+        remaining -= total;
+        additional++;
+      }
+    }
+    const stats = {octets_retenus: preloadBudget - budget, hors_budget: oversized.length,
+      octets_hors_budget: oversized.reduce((acc, item) => Math.min(Number.MAX_SAFE_INTEGER, acc + item.total), 0),
+      supplement_768: additional};
+    return {stats, fonts, origins: [...origins.values()], files: [...files.values()]};
+  }
+
+  return {query, request, cache, explicit, varies, sharing, segmentation, predict};
 })();
