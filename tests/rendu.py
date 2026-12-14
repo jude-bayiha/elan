@@ -24,6 +24,7 @@ def app_data(mode):
         button.textContent="Accueil";
         button.onclick=async()=>{button.textContent=await window.nextView()};
         document.getElementById("app").append(button);
+        queueMicrotask(window.probeReady);
         order.push("app");''' + b" " * 96000
     if not os.environ.get("ELAN_FRAMEWORKS"):
         raise RuntimeError("Compiler les applications de test et définir ELAN_FRAMEWORKS comme dans docs/essais.md.")
@@ -38,7 +39,20 @@ def application(mode):
     return f'<div id="app">{markup}</div><p id="status"></p>' + """
 <script>
 const original = document.querySelector("#app button");
+// Sonde propre aux applications de test. Seul le gestionnaire installé
+// par le framework peut acquitter le clic sans déclencher de navigation.
+let probing = false;
+window.probeReady = () => {
+  probing = true;
+  document.querySelector("#app button").click();
+  probing = false;
+};
 window.nextView = async () => {
+  if (probing) {
+    window.readyAt = Math.round(performance.now());
+    return "Accueil";
+  }
+  window.routeAt = performance.now();
   history.pushState(null, "", "/interne?filtre=secret-test");
   document.getElementById("status").textContent = "Chargement";
   const {prefix} = await import("/details.mjs");
@@ -51,6 +65,7 @@ window.testRoute = async () => {
   for (let i = 0; i < 100 && button.textContent === "Accueil"; i++)
     await new Promise(resolve => setTimeout(resolve, 20));
   const ok = button.textContent === "Vue 2" && location.pathname === "/interne";
+  window.routeDelay = Math.round(performance.now() - window.routeAt);
   await new Promise(resolve => setTimeout(resolve, 420));
   history.replaceState(null, "", "/");
   return ok;
@@ -99,6 +114,7 @@ onload=async()=>{{
     const routeOK=!window.testRoute || await window.testRoute();
     await fetch("/result",{{method:"POST",body:JSON.stringify({{
       valid:ok && routeOK, load:Math.round(nav.loadEventEnd), paint:Math.round(paint?.startTime||0),
+      ready:window.readyAt, route:window.routeDelay,
       sizes:{{css:measured("/theme.css"),js:measured("/app.js")}},
       preloads:[...document.querySelectorAll("link[rel=preload],link[rel=modulepreload]")].map(
         n=>n.rel==="modulepreload"?"module":n.as).sort()
@@ -185,6 +201,7 @@ def verify(mode, visits, pages, cdn, views):
     first, second = (page["decisions"] for page in pages[-2:])
     expected = ["script", "style"] if mode == "cdn-render" else []
     if mode in APPS:
+        assert all(v["ready"] > 0 and v["route"] >= 400 for v in visits), visits
         control = mode.endswith("-control")
         expected = [] if control else ["module", "style"]
         assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
