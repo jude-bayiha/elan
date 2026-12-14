@@ -1,4 +1,4 @@
-"""Comparer trois paires de visites sur les mêmes deux origines HTTPS locales."""
+"""Compare three pairs of visits across the same two local HTTPS origins."""
 import argparse
 import json
 from statistics import median

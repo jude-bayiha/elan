@@ -1,4 +1,4 @@
-"""Comparer les débits sur un serveur local, sans connexion à Internet."""
+"""Compare throughput on a local server without internet access."""
 import os
 import subprocess
 from threading import Thread

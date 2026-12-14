@@ -1,4 +1,4 @@
-"""Mesurer le débit utile d’Élan, localement ou sur une archive publique."""
+"""Measure useful throughput locally or with a public archive."""
 import argparse
 import hashlib
 import json
@@ -22,7 +22,7 @@ SQLITE = "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip"
 
 
 class Pacer:
-    """Réserver un créneau par bloc, avec une horloge commune ou par socket."""
+    """Reserve a slot per block using a shared or per-socket clock."""
 
     def __init__(self, rate=RATE):
         self.rate = rate

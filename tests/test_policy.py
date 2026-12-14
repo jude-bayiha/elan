@@ -1,4 +1,4 @@
-"""Contrôle hors ligne des décisions réelles de l’extension et du vocabulaire du journal."""
+"""Check actual extension decisions and log vocabulary offline."""
 from pathlib import Path
 import re
 import shutil

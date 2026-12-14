@@ -1,4 +1,4 @@
-"""Tests de navigation dans des profils jetables. Le site de mesure reste sur 127.0.0.1."""
+"""Browser tests in disposable profiles. The test site stays on 127.0.0.1."""
 import argparse
 import binascii
 from contextlib import contextmanager, nullcontext
@@ -69,7 +69,7 @@ onload=()=>setTimeout(async()=>{
 
 
 def gallery_page(count, visible):
-    """Les images au-dessus de la ligne de flottaison arrivent après les autres dans le balisage."""
+    """Place above-the-fold images after the other images in the markup."""
     html = """<!doctype html><meta charset="utf-8"><title>Galerie</title>
 <script>
 const loaded = {};
@@ -161,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             data = b'<!doctype html><title>Initialisation</title><script>setTimeout(()=>location.replace("/"),950)</script>'
             mime, caching = "text/html", "no-store"
         elif self.path == "/late.js":
-            # L'image n'est découverte qu'après l'exécution du script.
+            # The browser discovers the image only after the script runs.
             time.sleep(0.52)
             data = ("document.write(" + json.dumps(self.server.img_tag) + ");").encode()
             mime, caching = "text/javascript", "no-store"
@@ -205,8 +205,8 @@ class Handler(BaseHTTPRequestHandler):
                 if scenario in REPEAT and not self.server.results:
                     data = data.replace(b"},300);", b"location.reload();},300);")
             if scenario == "repeat":
-                # Les liens immédiats ont déjà été découverts par le parseur.
-                # Cette feuille de style est normalement demandée plus tard.
+                # The parser has already discovered the immediate links.
+                # This stylesheet is normally requested later.
                 i = data.index(b"<link")
                 j = data.index(b"<body>")
                 data = data[:i] + b"""<head><script>
@@ -292,7 +292,7 @@ setTimeout(() => { const l = document.createElement('link'); l.rel='stylesheet';
         self.end_headers()
         if (scenario, self.path) in (("priority-html", "/"), ("priority-script", "/priority.js"),
                                      ("priority-view", "/priority.js")):
-            # L'image doit progresser pendant que le document ou le script reste en vol.
+            # The image must progress while the document or script is in flight.
             if scenario == "priority-html":
                 self.wfile.write(data[:-1])
                 data = data[-1:]
@@ -307,7 +307,7 @@ setTimeout(() => { const l = document.createElement('link'); l.rel='stylesheet';
             if scenario == "gallery-queue":
                 time.sleep(len(block) / ((900 if index < 3 else 224) * 1024))
             elif scenario.startswith("gallery") or scenario in ("shared", "shared-control", "cdn-shared", *LATE):
-                # Même budget de 4 Mbit/s pour l'image et toutes ses plages.
+                # The image and all ranges share the same 4 Mbit/s budget.
                 self.server.shaper.wait(len(block))
             elif scenario in PRIORITY:
                 time.sleep(len(block) / 500000)
@@ -362,7 +362,7 @@ def server_for(scenario):
 
 
 def tls(server, d, profile):
-    # Tout le matériel de test reste dans un dossier jetable, jamais le magasin système.
+    # Keep test material in a disposable directory outside the system store.
     cert, key = d / "localhost.pem", d / "localhost.key"
     ca, ca_key, csr, config = [d / name for name in ("ca.pem", "ca.key", "tls.csr", "tls.cnf")]
     def openssl(*args):
@@ -384,7 +384,7 @@ def tls(server, d, profile):
 
 
 def launch_zip(d, extension, env, options, output, initial_url="about:blank"):
-    """Marionette charge le ZIP dans le profil jetable sans les réglages du lanceur."""
+    """Load the ZIP via Marionette in the disposable profile without launcher settings."""
     if d != Path(env["HOME"]) or d == Path.home() or extension != d / ".local/share" / firefox.APP_ID / "firefox":
         raise RuntimeError("Le test du ZIP exige un environnement jetable.")
     archive = d / "Elan-Firefox.zip"
@@ -473,18 +473,18 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
             if mode == "cdn-render-blind":
-                # Simuler une taille masquée dans la copie réservée à ce profil.
+                # Simulate a hidden size in this profile's test copy.
                 script = extension / "page.js"
                 original = script.read_text()
                 assert original.count("timing.encodedBodySize") == 1
                 script.write_text(original.replace("timing.encodedBodySize", "0"))
             if mode == "startup":
-                # La première page finit son chargement avant la réponse native.
+                # The first page finishes loading before the native response arrives.
                 manifest = d / ".mozilla/native-messaging-hosts" / (firefox.HOST_ID + ".json")
                 helper = Path(json.loads(manifest.read_text())["path"])
                 assert helper.is_relative_to(d)
                 helper.write_text(helper.read_text().replace("exec /usr/bin/", "sleep 1.8\nexec /usr/bin/"))
-                # Forcer la livraison tardive de l'événement réseau dans cette copie.
+                # Force late delivery of the network event in this copy.
                 background = extension / "background.js"
                 script = background.read_text().replace(
                     "onBeforeRequest.addListener(d => {", "onBeforeRequest.addListener(d => setTimeout(() => {", 1
@@ -532,7 +532,7 @@ const waitReport = setInterval(async () => {
   el("choice-family").value = "css";
   await showTab("choices");
   const choiceHeight = document.body.getBoundingClientRect().height;
-  // La date de découverte des douze CSS varie selon la charge du navigateur.
+  // Discovery time for the twelve stylesheets depends on browser load.
   function decisionsVisible() {
     const rejected = [...el("excluded").querySelectorAll("dd")].reduce((total, e) => total + Number(e.textContent), 0);
     return !el("choice-results").hidden && el("examined").textContent === "12" &&
@@ -563,8 +563,8 @@ const waitReport = setInterval(async () => {
             if mode in rendu.APPS and mode.endswith("-control"):
                 button = "control"
             if button:
-                # Le panneau et le bouton sont ceux de l’extension. Le clic reste
-                # dans le profil éphémère et ouvre uniquement le site de test.
+                # Use the extension's own panel and button. The click stays in the
+                # disposable profile and opens only the test site.
                 with (extension / "popup.js").open("a") as instrument:
                     instrument.write("""
 const action = """ + json.dumps(button) + """;
@@ -584,8 +584,8 @@ const probe = setInterval(() => {
             with (extension / "background.js").open("a") as f:
                 f.write("""
 const target = """ + json.dumps(url) + """;
-// Certains Firefox ajoutent la condition de cache après cet événement.
-// La version antérieure ne pouvait alors pas écarter l'image pour cette raison.
+// Some Firefox versions add the cache condition after this event.
+// In that case the previous version could not exclude the image on this basis.
 let conditionVisible = false;
 if (""" + json.dumps(mode) + """ === "cdn-refresh") {
   browser.webRequest.onBeforeSendHeaders.addListener(d => {
@@ -662,7 +662,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert summary["coverage"] == "1 / 1", summary
                 assert summary["renderOK"] and summary["choicesOK"] and summary["back"], summary
                 assert max(summary["height"], summary["renderHeight"], summary["choiceHeight"]) <= 600, summary
-            # L'écriture native est asynchrone et indépendante de la sonde de la page.
+            # Native writes are asynchronous and independent of the page probe.
             if mode not in ("direct", "direct-fast", "no-host", "blocked", "paused", "nolog", "early-pause", "mid-pause"):
                 for _ in range(80):
                     if (len(server.stats) >= len(server.results) and journal.exists()

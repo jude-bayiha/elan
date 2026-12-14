@@ -1,4 +1,4 @@
-"""Les compteurs d'anticipation ne contiennent aucun nom de fichier ni d'hôte."""
+"""Preload counts contain no file or host names."""
 from pathlib import Path
 import re
 import shutil

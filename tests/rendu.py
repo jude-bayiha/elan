@@ -1,4 +1,4 @@
-"""Scénario de rendu sur deux origines HTTPS locales à bande passante partagée."""
+"""Rendering fixture on two local HTTPS origins sharing bandwidth."""
 import base64
 import hashlib
 import json
@@ -36,14 +36,14 @@ def app_data(mode):
 def application(mode):
     if mode not in APPS:
         return ""
-    # React doit garder le bouton du HTML initial. Svelte le crée au montage.
+    # React must retain the original HTML button. Svelte creates it on mount.
     markup = "<button>Accueil</button>" if mode.startswith("cdn-render-react") else ""
     rapid = mode == "cdn-render-rapid"
     return f'<div id="app">{markup}</div><p id="status"></p>' + """
 <script>
 const original = document.querySelector("#app button");
-// Sonde propre aux applications de test. Seul le gestionnaire installé
-// par le framework peut acquitter le clic sans déclencher de navigation.
+// Test-only probe. Only the handler installed by the framework can
+// acknowledge the click without triggering navigation.
 let probing = false;
 window.probeReady = () => {
   probing = true;
@@ -237,7 +237,7 @@ def verify(mode, visits, pages, cdn, views):
             assert view["issue"] == "stable" and 0 < view["premier_ms"] <= view["controle_ms"] <= view["stable_ms"]
             assert view["stable_ms"] >= 400 and view["actif_donnees_ms"] >= 300, view
             assert view["js"] == view["modules"] == view["donnees"] == 1, view
-        # L'initialisation /warm et les deux chargements complets sont les seuls documents.
+        # Only the warm-up and two complete loads create documents.
         assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
                                        for row in pages[-2:]), (len(pages), groups)
     else:
@@ -251,8 +251,8 @@ def verify(mode, visits, pages, cdn, views):
         expected, budget = [], 0
         for key, kind, mime in (("css", "style", "text/css"), ("js", "script", "text/javascript")):
             size = dict(cdn.assets[0])[mime]
-            # Les tailles visibles par le site et par le module peuvent différer.
-            # Le serveur donne la taille de référence, y compris sans Timing-Allow-Origin.
+            # The site and extension may see different sizes.
+            # The server provides the reference size even without Timing-Allow-Origin.
             if mode == "cdn-render-blind":
                 assert first[key]["exclusions"].get("taille_inconnue") == 1, first
                 continue

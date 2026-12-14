@@ -1,4 +1,4 @@
-"""Tests autonomes sur un serveur éphémère, limité à la boucle locale."""
+"""Self-contained tests using a temporary loopback-only server."""
 import hashlib
 import os
 import socket
@@ -32,7 +32,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             super().handle()
         except ConnectionResetError:
-            # Le client rejette immédiatement les plages incohérentes.
+            # The client rejects inconsistent ranges immediately.
             pass
 
     def do_GET(self):
@@ -95,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.lock:
                     self.server.active -= 1
             if mode == "limited":
-                # Cette limite artificielle est indépendante pour chaque flux.
+                # Apply this artificial limit independently to each stream.
                 for offset in range(0, len(content), 32 * 1024):
                     chunk = content[offset:offset + 32 * 1024]
                     time.sleep(len(chunk) / (1024 * 1024))

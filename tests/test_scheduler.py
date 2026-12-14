@@ -1,4 +1,4 @@
-"""Vérifie le vrai ordonnanceur JS avec une horloge contrôlée et le moteur de GJS."""
+"""Exercise the production JavaScript scheduler with a controlled clock in GJS."""
 from pathlib import Path
 import shutil
 import subprocess

@@ -1,4 +1,4 @@
-"""Mesurer le chargement anticipé à 4 Mbit/s, sans accès Internet."""
+"""Measure early loading at 4 Mbit/s without internet access."""
 import json
 from statistics import median
 import subprocess

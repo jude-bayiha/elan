@@ -1,4 +1,4 @@
-"""Mesures de rendu Firefox, sans site ni profil utilisateur."""
+"""Measure Firefox rendering without a live website or user profile."""
 from pathlib import Path
 import shutil
 import subprocess

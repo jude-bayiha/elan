@@ -1,4 +1,4 @@
-"""Test local sans privilèges. Deux passages par mode, environ 16 Mio au total."""
+"""Unprivileged local test. Two runs per mode, about 16 MiB in total."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import re

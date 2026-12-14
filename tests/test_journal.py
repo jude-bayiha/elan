@@ -1,4 +1,4 @@
-"""Tests du journal local avec un dossier d'état jetable."""
+"""Test local logging with a disposable state directory."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
