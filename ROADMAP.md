@@ -5,6 +5,9 @@ L’objectif d’Élan est de rendre la partie visible d’une page utilisable l
 ## 1. Savoir où le temps est passé
 
 - [x] Séparer les mesures du document, des feuilles CSS, des scripts, des polices, des images et des requêtes de données. Le [panneau Rendu et le journal](docs/firefox.md#journal-local-de-firefox) distinguent les durées qui se chevauchent au sein de chaque famille.
+- [x] Expliquer les choix de préchargement du JavaScript, des styles et des polices par famille, sur une page et dans le bilan local.
+- [x] Vérifier le démarrage de deux applications de test, l’une avec React sur du HTML livré par le serveur et l’autre avec Svelte côté navigateur.
+- [ ] Mesurer séparément les changements de vue sans nouveau document et la disponibilité des premiers contrôles interactifs. Distinguer les modules et données chargés au clic des ressources du démarrage, sans journaliser les chemins ni les interactions.
 - [ ] Distinguer sur une page de test le temps de transfert d’un script et le temps consacré à son exécution. Vérifier les effets sur le premier affichage en faisant varier un seul délai à la fois.
 - [x] Relever le plus grand élément affiché (LCP) au moment du bilan initial lorsque Firefox le permet. Garder cette durée et son nombre d’observations séparés du premier affichage.
 - [ ] Compléter le LCP provisoire au premier geste ou au masquage de la page. Compter séparément les observations manquantes.

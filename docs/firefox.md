@@ -10,6 +10,8 @@ Une fois le moteur installé avec `./installer.py`, la commande facultative `./i
 2. Clique sur **Charger un module complémentaire temporaire…** et sélectionne **Elan-Firefox.zip** dans les téléchargements, sans le décompresser. Ce module de test peut observer et modifier le chargement de ressources sur les sites HTTP et HTTPS. Il est exclu de la navigation privée.
 3. Recharge une page à tester et ouvre le panneau **Élan**. Le statut **Actif** confirme que le moteur local répond. Le compteur de fichiers assemblés indique si une image a réellement été traitée en parallèle.
 
+Pour actualiser un ZIP déjà préparé, exécute `./installer.py` puis `./installer.py --actualiser-module`. Retire l’ancienne version temporaire dans `about:debugging#/runtime/this-firefox` et charge à nouveau le ZIP. Vérifie que le panneau indique **0.8.0**. Le remplacement du fichier sur disque ne change pas la copie déjà chargée par Firefox.
+
 Le module fonctionne dès son chargement. Firefox stable [exige une signature](https://support.mozilla.org/fr/kb/signature-modules-complementaires-firefox) pour le conserver après un redémarrage. Il faut alors répéter le [chargement temporaire](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/). Aucun accès de débogage externe n’est ouvert sur le profil habituel.
 
 Un réglage indépendant autorise jusqu’à huit connexions persistantes par serveur HTTP/1.1 au **prochain démarrage normal** de ce profil. La préparation crée `user.js` avec ce seul réglage si ce fichier et toute personnalisation de cette préférence sont absents. Elle laisse à Firefox la gestion de `prefs.js`. Ce plafond ne multiplie pas le débit du Wi-Fi et ne change pas le nombre de connexions HTTP/2 ou HTTP/3.
@@ -28,19 +30,25 @@ Clique sur l’icône verte à deux chevrons dans la barre de Firefox ou dans le
 
 Dans le tableau, **Total** compte les entrées de ressources observées. **Avant** compte celles commencées avant le premier affichage. **Durée** mesure le temps pendant lequel au moins une requête de la famille était en cours avant cet affichage. Si deux scripts se chargent entre 100 et 400 ms et entre 300 et 700 ms, pour un premier affichage à 600 ms, le tableau affiche 500 ms pour JavaScript. Une autre famille peut être active pendant les mêmes 500 ms. **Anticipé** compte les préchargements demandés par Élan. Survole une ligne pour voir le volume disponible et les tailles nulles.
 
+**Décisions** explique le préchargement du JavaScript, des styles CSS et des polices. Choisis **Cette page** pour le dernier chargement de l’onglet, ou **Journal local** pour toutes les pages enregistrées en mode actif avec le nouveau format. La première vue reste disponible quand l’écriture du journal est désactivée. Le mode témoin continue de mesurer le rendu sans sélectionner de fichiers.
+
+- À la première visite, regarde les **fichiers retenus**. Une ressource que Firefox découvre déjà tôt a peu à gagner. Une ressource privée ou envoyée avec un cookie reste exclue.
+- Recharge la même page dans le même onglet. **Préchargements lancés / prévus** indique combien de choix de la visite précédente ont donné lieu à une demande de préchargement. Si Firefox découvre le fichier avant Élan, le panneau indique « déjà découverte par Firefox ». Une demande ne garantit ni un transfert ni un gain.
+- Les lignes « grâce à la 0.8 » isolent les fichiers admis par les nouvelles règles. Voir zéro préchargement avec plusieurs fichiers retenus est normal lors du premier passage.
+
 **En cours / en file** indique, pour cet onglet, les images en cours de découpage et celles qui attendent une aide supplémentaire. Le compteur des images prioritaires concerne les images visibles choisies par Élan. **Reprises / mises en file** montre dans le bilan combien d’images ont finalement obtenu un créneau parmi celles qui ont attendu.
 
 **Suspendre** coupe les préconnexions, les préchargements, les plages supplémentaires et l’enregistrement pour tous les onglets de ce profil. Recharge la page après un changement. La préférence HTTP/1.1 propre au profil reste en place.
 
 ## Journal local de Firefox
 
-Élan 0.7.0 enregistre les mesures sur ce PC dès son chargement. Les pages déjà ouvertes avant son activation sont ignorées. Recharge-les pour les mesurer. Dans le panneau **Élan**, vérifie le statut sous **Journal local**. Décoche cette case pour garder l’accélération sans enregistrer de nouvelles mesures. La préférence est conservée dans le stockage de l’extension tant que Firefox le conserve. La navigation privée est exclue.
+Élan 0.8.0 enregistre les mesures sur ce PC dès son chargement. Les pages déjà ouvertes avant son activation sont ignorées. Recharge-les pour les mesurer. Dans le panneau **Élan**, vérifie le statut sous **Journal local**. Décoche cette case pour garder l’accélération sans enregistrer de nouvelles mesures. La préférence est conservée dans le stockage de l’extension tant que Firefox le conserve. La navigation privée est exclue.
 
 **Bilan local** résume les mesures disponibles au moment du clic. Les deux temps sont des médianes. Le nombre indiqué à côté de chaque mode compte les chargements dont la durée a été mesurée. Le bilan regroupe les profils utilisant le même moteur Linux. Un assemblage réussi signifie que l’extension a pu utiliser une partie de l’image obtenue en parallèle. À lui seul, il ne prouve pas un gain de temps.
 
 Pour tester sur une liaison lente, choisis quelques pages représentatives. Dans chaque mode, visite deux fois la même page dans le même onglet et relève les temps au deuxième passage. Alterne l’ordre des modes sur plusieurs séries. Le premier passage permet à Élan de repérer les fichiers utiles. Changer de mode efface cet apprentissage. Le mode témoin mesure sans ajouter de plages, de préchargements ou de préconnexions. Le contenu des sites, le cache et le réseau peuvent changer. Le bilan regroupe tous les passages sans identifier les sites.
 
-Les lignes de page et d’image passent au schéma 5. Dès la première de ces lignes, le bilan sépare les anciennes mesures et les laisse sur disque. Les lignes de démarrage restent au format initial. Le journal peut conserver en mémoire jusqu’à 64 événements en attendant le démarrage du moteur. Les requêtes du navigateur n’attendent aucune écriture sur disque.
+Les lignes de page et d’image passent au schéma 6. Dès la première de ces lignes, le bilan sépare les anciennes mesures et les laisse sur disque. Les lignes de démarrage restent au format initial. Le journal peut conserver en mémoire jusqu’à 64 événements en attendant le démarrage du moteur. Les requêtes du navigateur n’attendent aucune écriture sur disque.
 
 Depuis le dossier du projet, `./elan --stats` affiche le chemin, les médianes, le 90e centile (p90), les nombres d’échantillons, les octets et les motifs de repli. `./elan --effacer-journal` supprime les deux fichiers de mesures. Désactive d’abord l’enregistrement si tu veux qu’ils restent absents.
 
@@ -54,7 +62,16 @@ Chaque ligne contient une version de schéma, un horodatage UTC et un type. L’
 | `page` | Mode, premier octet (`ttfb_ms`), premier contenu visible (`fcp_ms`), fin du chargement initial (`charge_ms`), DNS, connexion, attente de la réponse, volumes et compteurs. Une navigation interrompue peut manquer. |
 | `image` | Résultat, origine externe ou locale à la page, durée depuis les en-têtes, taille attendue, octets initiaux, octets de la sonde, plages, octets lus et insérés, éventuelle pause automatique après assemblage. |
 
-**Lire le rendu dans le schéma 5**
+**Lire les décisions depuis le schéma 6**
+
+Chaque ligne de page contient trois groupes sous `decisions`, nommés `js`, `css` et `polices`. Les [libellés des motifs](../elan_dl/journal.py) sont communs au panneau et à la commande `./elan --stats`. Les noms de fichiers et les en-têtes ne quittent pas Firefox.
+
+- `examinees` compte les requêtes observées dans le document principal jusqu’au relevé. Chacune est retenue pour une prochaine visite (`retenues`) ou reçoit un seul motif principal dans `exclusions`. Une requête inachevée à cet instant ne peut pas être apprise. Le total peut différer du nombre d’entrées dans **Rendu**, qui proviennent de la chronologie du navigateur.
+- `proposees` compte les choix issus de la visite précédente. Sa valeur est égale aux `anticipes` de la famille dans `rendu.familles`, plus la somme des motifs de `non_lancees`. Un chemin différent, une page avec paramètres, un onglet masqué ou une découverte déjà faite peuvent empêcher le lancement.
+- `nouvelles` est un sous-ensemble de `retenues`. `lancees_nouvelles` est un sous-ensemble de `anticipes`. Le moteur vérifie ces relations et rejette les motifs inconnus.
+- Pour borner le travail, le module garde jusqu’à 128 réponses admissibles de ces trois familles, puis vérifie jusqu’à 320 éléments HTML pertinents. `limite_reponses` et `limite_dom` indiquent les limites atteintes. Les adresses retenues restent en mémoire dans l’onglet pendant dix minutes au plus après le relevé.
+
+**Lire le rendu depuis le schéma 5**
 
 - Le champ `rendu` distingue la durée du transfert principal (`html_ms`) et son volume visible (`html_octets`). Si les bornes de navigation coïncident, Élan estime la durée entre [le début de réponse](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onResponseStarted) et [la fin de la requête](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onCompleted). La mesure peut inclure le délai de notification du navigateur.
 - `interactif_ms`, `dom_ms` et `lcp_ms` sont des instants depuis le début de navigation. Élan relève les données environ 120 ms après l’événement `load`. Un contenu affiché ensuite peut manquer. Les mesures d’affichage postérieures au premier masquage de l’onglet sont ignorées.
@@ -83,7 +100,7 @@ Pour actualiser une installation existante, lancer `./installer.py` puis `./inst
 
 Le compteur **Admissibles / examinées** concerne uniquement les requêtes d’images. Il peut rester à zéro alors qu’Élan prépare une connexion ou anticipe une feuille de style.
 
-| Ressource | Intervention d’Élan 0.7 |
+| Ressource | Intervention d’Élan 0.8 |
 | --- | --- |
 | Document HTML | Mesure la réponse et la progression de l’analyse. Diffère brièvement les requêtes supplémentaires d’images pour laisser avancer le document. |
 | CSS | Donne la priorité aux feuilles de style publiques découvertes tardivement. |
@@ -92,10 +109,15 @@ Le compteur **Admissibles / examinées** concerne uniquement les requêtes d’i
 | Images | Peut préparer une connexion, précharger une ressource ou compléter une image publique par plages. |
 | Données et autres ressources | Mesure notamment les appels Fetch et XHR. Firefox garde la main sur les transferts. |
 
+**Pages React, Svelte et autres applications web.** Élan observe le document initial, que le serveur fournisse du contenu déjà visible ou un conteneur rempli par JavaScript. Un module peut figurer dans **Rendu** même si **Décisions** le compte parmi les exclusions. Le premier affichage ne dit pas quand les boutons deviennent utilisables. Les changements de vue sans nouveau document ne déclenchent pas un nouveau relevé. Un import ou un appel de données lancé après le relevé initial reste hors de ce bilan. Les [deux applications de test](essais.md#démarrage-et-changement-de-vue-avec-react-et-svelte) illustrent cette limite.
+
 - Firefox reste responsable des connexions et du chiffrement. Le profil dédié autorise jusqu’à huit connexions persistantes par serveur en HTTP/1.1. En HTTP/2 et HTTP/3, plusieurs requêtes peuvent partager une seule connexion.
 - Sur le même site dans le même onglet, Élan peut demander à Firefox de [préparer une connexion](https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Attributes/rel/preconnect) vers deux origines HTTPS externes au maximum. Elles doivent avoir déjà fourni une ressource admissible. Le navigateur peut ignorer l’indication. Aucune page liée n’est téléchargée par anticipation.
-- Sur le même chemin sans paramètres, il peut aussi précharger jusqu’à trois fichiers pour un total annoncé de 384 Kio au maximum. Il choisit d’abord les styles, puis au plus une police et un script, puis les images. Il privilégie les ressources dont la découverte a pris au moins 80 ms après le premier octet et conserve les préchargements retrouvés. Les images hors écran, différées et adaptatives sont écartées. Les indications sont propres à l’onglet et expirent au bout de dix minutes. L’anticipation est désactivée si la page est masquée au démarrage ou si le navigateur signale une économie de données.
+- Sur le même chemin sans paramètres, il peut aussi précharger jusqu’à trois fichiers pour un volume estimé de 384 Kio au maximum. Il choisit d’abord les styles, puis au plus une police et un script, puis les images. Il privilégie les ressources dont la découverte a pris au moins 80 ms après le premier octet et conserve les préchargements retrouvés. Les images hors écran, différées et adaptatives sont écartées. Les indications sont propres à l’onglet et expirent au bout de dix minutes. L’anticipation est désactivée si la page est masquée au démarrage ou si le navigateur signale une économie de données.
 - Une police ou un script doit provenir d’une autre origine HTTPS, être explicitement public (`Cache-Control: public`), être partageable avec toutes les origines et avoir une taille connue. Aucun cookie ni en-tête de session reconnu ne doit accompagner la requête. Une police en mémoire ne justifie pas un nouveau transfert. Après un préchargement de police, Élan attend de nouvelles observations avant de recommencer.
+- La 0.8 reconnaît aussi un paramètre de version isolé comme `?version=3.8.1` ou un identifiant hexadécimal de 8 à 12 caractères mêlant lettres et chiffres, comme `?v=0a4c17bf` (clés `v`, `ver` ou `version`). Elle accepte deux anciens types de police si le suffixe correspond, `application/font-woff` pour `.woff` et `application/x-font-ttf` pour `.ttf`. Ces nouvelles possibilités de préchargement sont réservées aux fichiers externes HTTPS, explicitement publics, partageables et chargés en [mode anonyme](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/crossorigin).
+- Si `Content-Length` est absent, Élan peut estimer le coût d’un tel fichier grâce à la [taille du corps encodé](https://developer.mozilla.org/en-US/docs/Web/API/PerformanceResourceTiming/encodedBodySize) mesurée lors du transfert précédent. Il exige une entrée unique et terminée, un transfert visible et des mesures positives. Il écarte les mesures tronquées, ambiguës ou masquées. Ce budget ne garantit pas le volume réel si le contenu change entre les visites.
+- Les feuilles CSS avec une politique de référent explicite, une empreinte d’intégrité, un nonce, une faible priorité ou une condition de média inactive ne sont pas anticipées.
 - Pour le JavaScript, Élan retient des scripts classiques externes en mode anonyme demandés avant la fin de `DOMContentLoaded`. Il écarte notamment les modules, les scripts asynchrones, ceux de faible priorité et ceux avec `integrity`, `nonce` ou une politique de référent explicite. Une [indication de préchargement](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preload) invite Firefox à récupérer le fichier plus tôt. Élan n’insère aucun script et ne réécrit ni le code ni le HTML reçu. Le site peut avoir changé entre les visites, ce qui peut rendre le transfert inutile.
 - Pour les requêtes externes, la page et la ressource doivent être en HTTPS. Le préchargement ou le découpage d’une image externe exige un partage public explicite (`Access-Control-Allow-Origin: *`) sans autorisation d’identifiants. Le préchargement externe exige aussi que l’élément de la page utilise le mode anonyme. Sans cette autorisation de partage, seule une préconnexion est envisagée.
 - Le découpage concerne les images JPEG, PNG, WebP, AVIF et GIF de 512 Kio à 16 Mio. Il exige des plages HTTP, un ETag fort, une taille connue et un cache compatible. Les requêtes avec cookie, autorisation, en-tête de session reconnu ou plage existante restent sur le flux initial. Une réponse privée, une pièce jointe ou une réponse posant un cookie est écartée.
@@ -120,7 +142,7 @@ Firefox garde la main sur les requêtes initiales, y compris celles qui progress
 
 Ce plafond porte uniquement sur l’anticipation des styles, des polices, des scripts et des images. Il ne limite ni la taille de la page, ni les téléchargements ordinaires, ni la segmentation. À 4 Mbit/s, 384 Kio demandent au minimum 0,79 s de transfert si la ligne y est entièrement consacrée. Un préchargement inutile peut retarder les autres fichiers.
 
-**Bilan local** indique le nombre de fichiers écartés par le plafond et combien auraient tenu à 768 Kio. Cette simulation garde les fichiers déjà retenus et la limite de trois. Elle ne provoque aucun téléchargement. Le journal précise par page le volume retenu pour une prochaine visite (`octets_retenus`), le nombre et le volume annoncés des fichiers écartés (`hors_budget`, `octets_hors_budget`) et les ajouts possibles (`supplement_768`). Ces compteurs portent sur les candidats vus lors de la visite actuelle. Ils ne prédisent ni la prochaine visite ni le temps gagné.
+**Bilan local** indique le nombre de fichiers écartés par le plafond et combien auraient tenu à 768 Kio. Cette simulation garde les fichiers déjà retenus et la limite de trois. Elle ne provoque aucun téléchargement. Le journal précise par page le volume retenu pour une prochaine visite (`octets_retenus`), le nombre et le volume estimé des fichiers écartés (`hors_budget`, `octets_hors_budget`) et les ajouts possibles (`supplement_768`). Ces compteurs portent sur les candidats vus lors de la visite actuelle. Ils ne prédisent ni la prochaine visite ni le temps gagné.
 
 ## Installation et isolation
 
