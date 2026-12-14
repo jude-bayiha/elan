@@ -20,6 +20,7 @@ import zlib
 
 from elan_dl import firefox, profil_principal
 from .debit import Pacer
+from . import rendu
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,7 @@ def png(width=720, height=640):
 DATA = png()
 LATE = ("cdn-late", "cdn-late-query", "cdn-control", "cdn-connect", "cdn-budget")
 REVALIDATE = ("cdn-refresh", "cdn-unchanged")
-REPEAT = ("repeat", "cdn-shared", "gallery-tabs", *LATE, *REVALIDATE)
+REPEAT = ("repeat", "cdn-shared", "gallery-tabs", *LATE, *REVALIDATE, *rendu.MODES)
 PAGE = ("""<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>Mesure Élan</title>"""
         + "".join(f'<link rel="stylesheet" href="/style{i}.css">' for i in range(12)) +
         """<body><h1>Mesure locale</h1><img src="/image.png" width="720" height="640">
@@ -130,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         scenario = self.server.scenario
+        if scenario in rendu.MODES and self.path not in ("/warm", "/already-open"):
+            return rendu.serve(self)
         if self.path.startswith("/gallery-") and scenario.startswith("gallery"):
             index = int(self.path[9:-4])
             with self.server.tracking:
@@ -401,6 +404,11 @@ def sample(mode, debug=False, secure=False, test_zip=False):
             cdn.site = url.rstrip("/")
             server.cdn_url = f"https://127.0.0.1:{cdn.server_port}/"
             server.ranges = cdn.ranges
+            if mode in rendu.MODES:
+                cdn.font = rendu.font_data()
+                cdn.assets = [[], []]
+                cdn.visits = server.results
+                cdn.shaper = server.shaper
         output = None if debug else subprocess.DEVNULL
         options = {"browser.shell.checkDefaultBrowser": False, "browser.startup.page": 0,
                    "browser.startup.homepage_override.mstone": "ignore", "browser.aboutwelcome.enabled": False,
@@ -453,7 +461,7 @@ const waitReport = setInterval(() => {
 }, 50);
 """)
             button = {"paused": "toggle", "control": "control", "shared-control": "control", "cdn-control": "control",
-                      "gallery-control": "control", "nolog": "logging"}.get(mode)
+                      "gallery-control": "control", "cdn-render-control": "control", "nolog": "logging"}.get(mode)
             if button:
                 # Le panneau et le bouton sont ceux de l’extension. Le clic reste
                 # dans le profil éphémère et ouvre uniquement le site de test.
@@ -553,7 +561,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     time.sleep(0.05)
             raw = journal.read_text() if journal.exists() else ""
             assert all(marker not in raw for marker in ("127.0.0.1", "image.png", "test=present", "secret-test", "original-test",
-                                                        server.image_tag.strip('"'), "customer", "fit=cover", "v=20261214", "http://", "https://"))
+                                                        server.image_tag.strip('"'), "theme.css", "probe.ttf", "app.js",
+                                                        "customer", "fit=cover", "v=20261214", "http://", "https://"))
             events = [json.loads(line) for line in raw.splitlines()]
             if mode in ("direct", "direct-fast", "no-host", "blocked"):
                 assert not events, events
@@ -576,7 +585,12 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert pages and pages[-1]["charge_ms"] == server.results[-1]["load"], (server.stats, server.results, events)
                 page = pages[-1]
                 assert page["mode"] == ("temoin" if button == "control" else "actif"), page
-                assert page["schema"] == 4, page
+                assert page["schema"] == 5, page
+                assert sum(g["nombre"] for g in page["rendu"]["familles"].values()) == page["ressources"], page
+                if mode in rendu.MODES:
+                    check = rendu.verify(mode, server.results, pages, cdn)
+                    return {"mode": mode, **server.results[-1], "visits": server.results,
+                            "journal": events, "render_test": check}
                 if mode == "startup":
                     assert len(pages) == 2 and pages[0]["page"] != page["page"], events
                     assert events[0]["type"] == "demarrage" and events[1] == pages[0], events
