@@ -102,6 +102,7 @@ NOT_SENT = {
     "masquee": "onglet masqué", "economie": "économie de données", "page_parametree": "page avec paramètres",
     "chemin_change": "autre page", "expiration": "prédiction expirée",
     "deja_connue": "déjà découverte par Firefox", "sans_entete": "en-tête de page indisponible",
+    "module_indisponible": "préchargement de module indisponible",
 }
 DEPENDENCY_SKIPS = {
     **REQUEST_SKIPS,
@@ -118,7 +119,8 @@ DEPENDENCY_SKIPS = {
     "doublon": "plusieurs demandes du même fichier", "fragment": "lien avec fragment",
     "identifiants": "élément avec identifiants", "integrite": "empreinte d’intégrité",
     "nonce": "nonce de sécurité", "referent": "politique de référent spécifique",
-    "asynchrone": "script asynchrone", "module": "script module ou nomodule",
+    "asynchrone": "script asynchrone", "module": "module non pris en charge ou nomodule",
+    "module_imports": "dépendances du module incertaines", "module_version": "module sans version reconnue",
     "type_script": "type de script incompatible", "priorite_basse": "faible priorité",
     "apres_dom": "script découvert après DOMContentLoaded", "media": "média CSS inactif",
     "desactive": "élément désactivé", "anonyme_absent": "mode anonyme absent",

@@ -16,6 +16,13 @@ const ElanPolicy = (() => {
       (/^[a-f0-9]{8,12}$/i.test(value) && /[a-f]/i.test(value) && /\d/.test(value));
   }
 
+  // Un seul identifiant de déploiement, en suffixe du nom ou en paramètre.
+  // N'apprendre aucun module sans version, même si son URL est publique.
+  function moduleVersion(url) {
+    const index = url.indexOf("?");
+    return index >= 0 ? buildVersion(url.slice(index)) : /[.-][A-Fa-f0-9]{8,32}\.m?js$/.test(url);
+  }
+
   function query(search, image) {
     if (!search) return null;
     if (!image && buildVersion(search)) return null;
@@ -196,6 +203,9 @@ const ElanPolicy = (() => {
       }
       if (!item.share) { decide(item, "partage_absent"); continue; }
       if (item.external && !node.anonymous) { decide(item, "anonyme_absent"); continue; }
+      if (node.module && (item.as !== "script" || !item.external || !item.explicit || !moduleVersion(item.url))) {
+        decide(item, "module_version"); continue;
+      }
       if (item.url.includes("?") && !(item.external && node.anonymous && item.explicit)) {
         decide(item, "public_absent"); continue;
       }
@@ -216,7 +226,8 @@ const ElanPolicy = (() => {
         decide(item, "budget");
         continue;
       }
-      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous, added: !!item.added});
+      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous,
+        added: !!item.added || !!node.module, module: !!node.module});
       decide(item, null);
       selected.add(item.as);
       budget -= total;
@@ -238,5 +249,5 @@ const ElanPolicy = (() => {
     return {stats, fonts, origins: [...origins.values()], files: [...files.values()]};
   }
 
-  return {query, buildVersion, request, cache, explicit, varies, sharing, dependency, segmentation, predict};
+  return {query, buildVersion, moduleVersion, request, cache, explicit, varies, sharing, dependency, segmentation, predict};
 })();

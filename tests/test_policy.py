@@ -167,6 +167,21 @@ for(const [extra, code] of [[{"content-length":"0"},"taille_inconnue"],[{"conten
   check(font(extra).reason,code);
 """)
 
+    def test_module_requires_public_versioned_external_script(self):
+        self.check("""
+const src={as:"script",url:"https://static.invalid/app.abc01234.mjs",external:true,explicit:true,
+  anonymous:true,share:true,late:true,total:12000,module:true};
+function selected(extra) {
+  const s={...src,...extra};
+  return p.predict([s],[s],true,new Set()).files;
+}
+check(selected({}).map(s=>s.module),[true]);
+check(selected({url:"https://static.invalid/app.js?v=0a4c17bf"}).length,1);
+for (const value of [{external:false},{explicit:false},{anonymous:false},{late:false},{share:false},
+        {url:"https://static.invalid/app.js"},{url:"https://static.invalid/app.js?token=abc01234"},
+        {reason:"module_imports"},{total:400000}]) check(selected(value),[]);
+""")
+
     def test_missing_length_and_preconnect_only(self):
         self.check("""
 const src={url:"https://cdn.invalid/index.js",external:true,origin:"https://cdn.invalid"};
