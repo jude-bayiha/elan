@@ -22,8 +22,7 @@ function showRender(s) {
   if (s.page === lastRender) return;
   el("render-paint").textContent = time(s.paint);
   el("lcp").textContent = time(r.lcp_ms);
-  el("html-time").textContent = (r.html_octets ? volume(r.html_octets) + " · " : "") +
-    (s.ttfb && !r.html_ms ? "< 1 ms" : time(r.html_ms));
+  el("html-time").textContent = (r.html_octets ? volume(r.html_octets) + " · " : "") + time(r.html_ms);
   el("dom-time").textContent = time(r.interactif_ms) + " / " + time(r.dom_ms);
   el("deferrals").textContent = s.control ? "—" : s.renderWaits;
   const rows = [];

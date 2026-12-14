@@ -112,7 +112,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = state(d.tabId);
   tab.layoutTimer = null;
   tab.stats = fresh(true);
-  if (!control) critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
+  critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
     html: true, until: performance.now() + 1800});
   tab.candidates = [];
   // Ne pas retenir les adresses d'une page interrompue ou jamais terminée.
@@ -163,10 +163,20 @@ function skip(stats, reason) {
 
 // Le HTML, les scripts, le CSS et les polices continuent sans filtre de contenu.
 const renderScope = {urls: http, types: ["main_frame", ...dependencies.types]};
+browser.webRequest.onResponseStarted.addListener(d => {
+  const item = critical.get(d.requestId);
+  if (item?.html) item.firstByte = d.timeStamp;
+}, {urls: http, types: ["main_frame"]});
+
 function finishCritical(d) {
   const item = critical.get(d.requestId);
   if (!item) return;
   critical.delete(d.requestId);
+  if (item.html && item.firstByte && !d.error && !d.redirectUrl) {
+    // Les bornes de Navigation Timing peuvent coïncider même pour un
+    // document diffusé par morceaux. Garder une mesure réseau de secours.
+    item.stats.documentMs = Math.max(0, Math.round(d.timeStamp - item.firstByte));
+  }
   if (!item.html) item.stats.critical--;
   scheduler.wake();
 }
@@ -576,6 +586,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (!tab?.stats.observed) return;
   if (msg.op === "loaded" && !tab.stats.logged && tab.stats.page === msg.page) {
     const {paint, load, total, preloads, bytes, ttfb, unknown, rendu} = msg;
+    if (!rendu.html_ms && tab.stats.documentMs) rendu.html_ms = tab.stats.documentMs;
     tab.stats.logged = true;
     Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});

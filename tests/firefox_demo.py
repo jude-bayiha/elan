@@ -41,6 +41,7 @@ def png(width=720, height=640):
 DATA = png()
 LATE = ("cdn-late", "cdn-late-query", "cdn-control", "cdn-connect", "cdn-budget")
 REVALIDATE = ("cdn-refresh", "cdn-unchanged")
+PRIORITY = ("priority-html", "priority-script")
 REPEAT = ("repeat", "cdn-shared", "gallery-tabs", *LATE, *REVALIDATE, *rendu.MODES)
 PAGE = ("""<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>Mesure Élan</title>"""
         + "".join(f'<link rel="stylesheet" href="/style{i}.css">' for i in range(12)) +
@@ -164,8 +165,15 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(0.52)
             data = ("document.write(" + json.dumps(self.server.img_tag) + ");").encode()
             mime, caching = "text/javascript", "no-store"
+        elif self.path == "/priority.js":
+            data, mime, caching = b"document.body.dataset.ready = 'ok'", "text/javascript", "no-store"
         elif self.path == "/" and not archive:
             data, mime, caching = PAGE, "text/html", "no-store"
+            if scenario in PRIORITY:
+                data = PAGE[:PAGE.index(b"<link")] + PAGE[PAGE.index(b"<body>"):]
+                if scenario == "priority-script":
+                    data = data.replace(b"<body>", b'<body><script defer src="/priority.js"></script>')
+                data += b" " * 4096
             if scenario.startswith("gallery"):
                 data = gallery_page(self.server.count, self.server.visible)
             if scenario == "versioned":
@@ -204,6 +212,11 @@ setTimeout(() => { const l = document.createElement('link'); l.rel='stylesheet';
             data, mime = b"body {color: #20292a}", "text/css"
         elif is_image or archive:
             self.server.requests += 1
+            if scenario in PRIORITY:
+                if self.headers.get("Range"):
+                    self.server.early_range = not self.server.released.is_set()
+                else:
+                    self.server.image_started.set()
             data, mime = (self.server.archive, "application/zip") if archive else (self.server.image, "image/png")
             tag = self.server.archive_tag if archive else self.server.image_tag
             if scenario in ("private", "cdn-private"):
@@ -269,6 +282,14 @@ setTimeout(() => { const l = document.createElement('link'); l.rel='stylesheet';
         if content_range:
             self.send_header("Content-Range", content_range)
         self.end_headers()
+        if (scenario, self.path) in (("priority-html", "/"), ("priority-script", "/priority.js")):
+            # L'image doit progresser pendant que le document ou le script reste en vol.
+            if scenario == "priority-html":
+                self.wfile.write(data[:-1])
+                data = data[-1:]
+            assert self.server.image_started.wait(4)
+            time.sleep(.32)
+            self.server.released.set()
         if not is_image and not archive:
             self.wfile.write(data)
             return
@@ -279,6 +300,8 @@ setTimeout(() => { const l = document.createElement('link'); l.rel='stylesheet';
             elif scenario.startswith("gallery") or scenario in ("shared", "shared-control", "cdn-shared", *LATE):
                 # Même budget de 4 Mbit/s pour l'image et toutes ses plages.
                 self.server.shaper.wait(len(block))
+            elif scenario in PRIORITY:
+                time.sleep(len(block) / 500000)
             elif scenario == "medium":
                 time.sleep(len(block) / (256 * 1024))
             elif scenario not in ("direct-fast", "fast"):
@@ -294,6 +317,10 @@ def server_for(scenario):
         server.done = threading.Event()
         server.reported = threading.Event()
         server.results, server.ranges, server.stats = [], [], []
+        if scenario in PRIORITY:
+            server.image_started = threading.Event()
+            server.released = threading.Event()
+            server.early_range = False
         server.sent = server.requests = 0
         server.shaper = Pacer(rate=500000)
         server.image = png(1920, 1152) if scenario == "large" else DATA
@@ -602,12 +629,19 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     check = rendu.verify(mode, server.results, pages, cdn)
                     return {"mode": mode, **server.results[-1], "visits": server.results,
                             "journal": events, "render_test": check}
+                if mode in PRIORITY:
+                    assert page["attentes_rendu"] == page["reprises"] == 1, page
+                    assert server.released.is_set() and not server.early_range
+                    if mode == "priority-html":
+                        assert page["rendu"]["html_ms"] >= 300, page["rendu"]
+                    else:
+                        assert page["rendu"]["familles"]["js"]["nombre"] == 1, page
                 if mode == "startup":
                     assert len(pages) == 2 and pages[0]["page"] != page["page"], events
                     assert events[0]["type"] == "demarrage" and events[1] == pages[0], events
                 assert page["page"] == server.stats[-1]["page"] and page["ttfb_ms"] > 0, page
                 images = [e for e in events if e["type"] == "image" and e["page"] == page["page"]]
-                expected = {"parallel": "assemble", "report": "assemble", "large": "assemble",
+                expected = {**dict.fromkeys(PRIORITY, "assemble"), "parallel": "assemble", "report": "assemble", "large": "assemble",
                             "cdn-parallel": "assemble", "cdn-size": "assemble", "cdn-veto": "partage",
                             "cdn-transform": "assemble", "cdn-vary": "assemble", "versioned": "assemble", "cdn-refresh": "assemble",
                             "medium": "assemble", "medium-fast": "rapide", "cdn-change-policy": "representation",
@@ -615,6 +649,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 if mode in expected:
                     assert len(images) == 1 and images[0]["issue"] == expected[mode], events
                     image = images[0]
+                    if mode in PRIORITY:
+                        assert image["attente_rendu"] == 1 and image["file_ms"] > 0, image
                     added = int(mode in ("cdn-transform", "cdn-vary", "versioned", "medium", "medium-fast")
                                 or (mode == "cdn-refresh" and server.stats[-1]["conditionVisible"]))
                     assert page["admissibles"] == page["images_examinees"] == 1, page
@@ -720,7 +756,7 @@ def main():
             assert not result["ranges"], result
         else:
             assert len(result["ranges"]) == 1, result
-            assert result["stats"][0]["split"] == int(mode in ("parallel", "nolog", "blocked", "report", "medium", "versioned")), result
+            assert result["stats"][0]["split"] == int(mode in (*PRIORITY, "parallel", "nolog", "blocked", "report", "medium", "versioned")), result
             if mode == "parallel":
                 stats = result["stats"][0]
                 assert stats["connected"] and stats["load"] > 0 and stats["total"] > 0, result
