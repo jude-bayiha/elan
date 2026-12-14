@@ -1,4 +1,4 @@
-"""Interface en ligne de commande d’Élan."""
+"""Command-line interface for Élan."""
 from __future__ import annotations
 
 import argparse

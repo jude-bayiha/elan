@@ -12,7 +12,7 @@ const ElanViews = (() => {
     return false;
   }
 
-  // Indice visuel uniquement. Ne jamais lire les valeurs ni provoquer de clic.
+  // Visual signal only. Never read values or trigger clicks.
   function initialControl(visible) {
     let time = 0, frame = 0, done = false;
     function check() {
@@ -38,8 +38,8 @@ const ElanViews = (() => {
     return sources.has(entry.name) || /\.mjs(?:[?#]|$)/i.test(entry.name);
   }
 
-  // Le fragment d'une ancre de lecture ne constitue pas une vue. Accepter
-  // les chemins des routeurs qui utilisent #/ ou #!/ en plus du chemin normal.
+  // Ignore ordinary fragment anchors. Accept router paths beginning
+  // with #/ or #!/ alongside normal paths.
   function locationKey(loc) {
     return loc.pathname + loc.search + (/^#!?\//.test(loc.hash) ? loc.hash : "");
   }
@@ -68,8 +68,8 @@ const ElanViews = (() => {
     return result;
   }
 
-  // Les chemins sont comparés uniquement dans la page. Aucune interception
-  // de history, fetch, du contenu des champs ou des événements de saisie.
+  // Compare paths only within the page. Leave history, fetch, field
+  // contents and input events untouched.
   function watch(page, visible) {
     let key = locationKey(location), current = null, serial = 0;
     const controller = new AbortController(), options = {signal: controller.signal};
@@ -124,8 +124,8 @@ const ElanViews = (() => {
     }
 
     function mutations(view, changes) {
-      // Les frameworks peuvent insérer un fragment dont le premier nœud est
-      // invisible. Borner aussi le travail pour les lots de nœuds ignorés.
+      // Frameworks may insert fragments whose first node is invisible.
+      // Bound the work even for batches of ignored nodes.
       let inspected = 0;
       batch: for (const change of changes) {
         const added = change.addedNodes;
@@ -173,8 +173,8 @@ const ElanViews = (() => {
       }
       view.timeout = setTimeout(() => finish(view, "expiration"), 8000);
     }
-    // Le signal natif arrive dès la modification de l'historique. L'onglet
-    // fournit aussi un signal de repli si cette API n'est pas exposée.
+    // Native notification arrives when history changes. Tab updates
+    // provide a fallback where the API is unavailable.
     globalThis.navigation?.addEventListener("currententrychange", changed, options);
     addEventListener("popstate", changed, options);
     addEventListener("hashchange", changed, options);

@@ -7,7 +7,7 @@
   function imageLoaded(event) {
     if (event.target.tagName === "IMG") completed.set(event.target, Math.round(performance.now()));
   }
-  // La fin du flux HTTP d'origine peut précéder l'assemblage par le filtre.
+  // The original HTTP stream may finish before the filter assembles the image.
   document.addEventListener("load", imageLoaded, true);
   function visibility() {
     if (document.hidden) firstHidden = Math.min(firstHidden, performance.now());
@@ -21,7 +21,7 @@
     return;
   }
   const {previous, origins, page} = start;
-  // Lire la chronologie sans vider ni redimensionner le tampon du site.
+  // Read timing entries without clearing or resizing the site's buffer.
   const entries = [];
   const limit = 2048;
   let observer, lcpObserver, lcp = 0, truncated = false;
@@ -62,8 +62,8 @@
   const supportsModules = document.createElement("link").relList?.supports?.("modulepreload");
   const hasImportMap = () => !!document.querySelector('script[type="importmap" i]');
   let modulesSent = 0;
-  // La sélection vient du filtre des réponses publiques. Seuls des rangs
-  // reviennent au processus d'arrière-plan, jamais du HTML ou des pixels.
+  // The public response filter selects candidates. Only ranks travel
+  // back to the background process. HTML and pixels stay in the page.
   if (!start.measureOnly) browser.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== browser.runtime.id || msg.op !== "layout" || msg.page !== page) return;
     const wanted = new Set(msg.urls);
@@ -166,8 +166,8 @@
       direct.add(node.src);
       if (node.type.trim().toLowerCase() === "module") moduleSources.add(node.src);
     }
-    // Un module peut entraîner le chargement de tout son graphe. Au moindre
-    // import inexpliqué, ne pas anticiper le module d'entrée.
+    // A module may trigger its entire dependency graph. Skip the entry
+    // module if any import is unaccounted for.
     const uncertain = moduleSources.size !== 1 || truncated || nodes.length > 320 || hasImportMap() ||
       resources.some(e => !direct.has(e.name) && ElanRender.classify(e, hints) === "js");
     let examined = 0, visibleMs = 0, images = 0, dependencies = 0, limited = truncated;
@@ -223,7 +223,7 @@
       candidate(url, as, node.crossOrigin === "anonymous", image ? null : excluded(node, script, url),
         script && moduleSources.has(url));
     }
-    // Un preload seul ne prouve pas que la police a servi à la page.
+    // Preloading alone cannot establish that a page used the font.
     if (collect) for (const entry of resources) {
       if (ElanRender.classify(entry, hints) !== "polices") continue;
       const reason = requested.has(entry.name) || entry.initiatorType === "link" ? "police_prechargee" :

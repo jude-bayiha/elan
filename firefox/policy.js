@@ -1,13 +1,13 @@
 "use strict";
 
-// Seuls des nombres et des codes fixes peuvent alimenter les mesures.
-// Les adresses nécessaires à la prédiction restent dans Firefox.
+// Limit measurements to numbers and fixed codes.
+// Addresses used for prediction stay in Firefox.
 const ElanPolicy = (() => {
   const dimension = /^(w|h|width|height|quality|q|dpr)$/;
   const sensitive = /^(token|access_token|auth|authorization|key|api_key|apikey|secret|signature|sig|hmac|expires|policy|key-pair-id|x-amz-.+|x-goog-.+|session|sessionid|jsessionid|jwt)$/i;
   const version = /^\d{1,10}(?:\.\d{1,5}){0,3}$/;
 
-  // Une version de déploiement courte, seule dans la chaîne de paramètres.
+  // Accept a short build version as the only query parameter.
   function buildVersion(search) {
     const match = /^\?(v|ver|version)=([a-fA-F0-9.]+)$/.exec(search);
     if (!match) return false;
@@ -16,8 +16,8 @@ const ElanPolicy = (() => {
       (/^[a-f0-9]{8,12}$/i.test(value) && /[a-f]/i.test(value) && /\d/.test(value));
   }
 
-  // Un seul identifiant de déploiement, en suffixe du nom ou en paramètre.
-  // N'apprendre aucun module sans version, même si son URL est publique.
+  // Require one build identifier in the filename suffix or query.
+  // Never learn unversioned modules, even at public URLs.
   function moduleVersion(url) {
     const index = url.indexOf("?");
     return index >= 0 ? buildVersion(url.slice(index)) : /[.-][A-Fa-f0-9]{8,32}\.m?js$/.test(url);
@@ -82,7 +82,7 @@ const ElanPolicy = (() => {
       }
     }
     if (reasons.length) return {reasons, refresh};
-    // Ne retenir que le type de contenu accepté, jamais d'en-tête de session.
+    // Keep only the accepted content type. Discard session headers.
     const accept = headers.find(h => h.name.toLowerCase() === "accept")?.value || "";
     const safe = accept.length <= 512 && accept.split(",").every(v =>
       /^(?:image\/(?:avif|jxl|webp|apng|png|gif|jpeg|svg\+xml|\*)|\*\/\*)(?:\s*;\s*q=(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?$/i.test(v.trim()));
@@ -120,8 +120,8 @@ const ElanPolicy = (() => {
     return null;
   }
 
-  // Traiter uniquement les réponses complètes du document principal.
-  // Une origine peut être préconnectée sans être autorisée à précharger un fichier.
+  // Process only complete responses for the main document.
+  // An origin may qualify for preconnection without qualifying for preload.
   function dependency(as, source, h) {
     const reason = cache(h);
     if (reason) return {reason};
@@ -141,8 +141,8 @@ const ElanPolicy = (() => {
         (as === "font" && !legacyFont && !/^font\/(woff2?|ttf|otf)$/.test(mime)) ||
         (as === "style" && mime !== "text/css")) return {reason: "format"};
     const total = Number(h["content-length"]);
-    // Sans longueur annoncée, l'unique mesure de la réponse par Firefox
-    // pourra servir de borne pour le budget, uniquement sur un CDN public.
+    // If the length is missing, a single Firefox response measurement can
+    // inform the budget for public CDN files only.
     const measured = !("content-length" in h) && other && isPublic && !blocked;
     if (!measured && (!Number.isSafeInteger(total) || total <= 0)) return {reason: "taille_inconnue"};
     return {item: {url: source.url, origin: source.origin, as, total: measured ? 0 : total,
@@ -150,8 +150,8 @@ const ElanPolicy = (() => {
       added: !!(legacyFont || measured || source.buildVersion)}};
   }
 
-  // Même sans partage inter-origines, connaître les autres obstacles évite
-  // de surestimer ce qu'apporterait un changement de ce seul critère.
+  // Track other obstacles even when cross-origin sharing is missing.
+  // This avoids overstating the impact of changing that rule alone.
   function segmentation(total, h) {
     const reasons = [];
     if (!Number.isSafeInteger(total) || total <= 0) reasons.push("taille_inconnue");
@@ -178,7 +178,7 @@ const ElanPolicy = (() => {
     const files = new Map();
     const oversized = [];
     let budget = preloadBudget;
-    // Donner la priorité aux ressources découvertes tardivement par le navigateur.
+    // Favor resources discovered late by the browser.
     const byURL = new Map(), duplicates = new Set();
     for (const item of candidates) {
       if (byURL.has(item.url)) duplicates.add(item.url);
@@ -213,8 +213,8 @@ const ElanPolicy = (() => {
       if (!node.late) { decide(item, "precoce"); continue; }
       const total = item.measured ? node.encoded : item.total;
       if (!Number.isSafeInteger(total) || total <= 0) { decide(item, "taille_inconnue"); continue; }
-      // Firefox sait réutiliser une police en mémoire sans requête HTTP.
-      // Une seconde visite doit confirmer qu'elle a vraiment été redemandée.
+      // Firefox can reuse an in-memory font without an HTTP request.
+      // Require a second visit to confirm another network request.
       if (item.as === "font") {
         if (fonts.size < 4) fonts.add(item.url);
         if (!previousFonts.has(item.url)) { decide(item, "confirmation_police"); continue; }
@@ -232,8 +232,8 @@ const ElanPolicy = (() => {
       selected.add(item.as);
       budget -= total;
     }
-    // Simuler le double du budget sans envoyer de requête supplémentaire. Les
-    // fichiers réellement prioritaires et le plafond de trois restent inchangés.
+    // Simulate twice the budget without sending extra requests.
+    // Preserve the actual selections and the three-file limit.
     let remaining = budget + preloadBudget, additional = 0;
     for (const {total, as} of oversized) {
       if (additional + files.size >= 3) break;

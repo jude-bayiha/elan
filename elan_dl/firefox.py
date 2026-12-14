@@ -1,4 +1,4 @@
-"""Lanceur du profil Firefox dédié à Élan, sans modifier le profil courant."""
+"""Launch a dedicated Firefox profile without modifying the current profile."""
 import fcntl
 import json
 import os
@@ -44,7 +44,7 @@ def _read_packet(stream):
 
 
 def _install_temporary(sock, extension):
-    # Le protocole DevTools de Mozilla charge uniquement notre extension locale.
+    # Use Mozilla's DevTools protocol to load only our local extension.
     with sock.makefile("rb") as stream:
         def call(actor, method, **fields):
             packet = json.dumps({"to": actor, "type": method, **fields}).encode()
@@ -69,7 +69,7 @@ def _install_temporary(sock, extension):
 
 
 def launch(profile, extension, *, headless=False, env=None, extra_prefs=None, output=None):
-    """Lancer et initialiser une nouvelle instance dans son propre répertoire."""
+    """Start and initialize a new instance in its own directory."""
     firefox = shutil.which("firefox")
     if not firefox:
         raise RuntimeError("Firefox pour Linux est introuvable.")
@@ -77,7 +77,7 @@ def launch(profile, extension, *, headless=False, env=None, extra_prefs=None, ou
     prefs = {**PREFS, **(extra_prefs or {})}
     lines = [f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()]
     (profile / "user.js").write_text("".join(lines))
-    # Aucun port TCP. Le dossier privé et la socket disparaissent dès la connexion.
+    # No TCP port. Remove the private directory and socket upon connection.
     with tempfile.TemporaryDirectory(prefix="elan-fx-", dir="/tmp") as temp:
         address = Path(temp) / "start.sock"
         argv = [firefox, "--new-instance", "--profile", str(profile.resolve())]
@@ -109,7 +109,7 @@ def launch(profile, extension, *, headless=False, env=None, extra_prefs=None, ou
                 process.wait(timeout=10)
             raise
         finally:
-            # Les préférences de lancement ne servent que pour cette instance.
+            # Startup preferences apply only to this instance.
             (profile / "user.js").write_text(
                 'user_pref("devtools.debugger.remote-enabled", false);\n'
                 'user_pref("devtools.chrome.enabled", false);\n'

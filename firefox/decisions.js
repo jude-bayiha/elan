@@ -1,7 +1,7 @@
 "use strict";
 
-// Chaque requête du document reçoit une seule décision. Ne conserver aucun
-// en-tête brut. Les adresses de candidats restent dans la mémoire de l'onglet.
+// Make one decision per document request. Discard raw headers.
+// Candidate addresses stay in tab memory.
 const ElanChoices = (() => {
   const types = {stylesheet: "style", script: "script", font: "font"};
   const names = {style: "css", script: "js", font: "polices"};
@@ -55,15 +55,15 @@ const ElanChoices = (() => {
   }
   function finish(job, d, tab) {
     if (job.stats !== tab?.stats || job.stats.logged) return;
-    // Une réponse admissible n'est apprise qu'après sa fin sans erreur.
+    // Learn an eligible response only after successful completion.
     const reason = job.reason || (d.error ? "reseau" : d.redirectUrl ? "redirection" :
       d.fromCache ? "cache" : !job.item ? "entetes_absents" :
       tab.dependencies.length >= 128 ? "limite_reponses" : null);
     if (reason) decide(job.stats, job, reason);
     else tab.dependencies.push(job.item);
   }
-  // Suivre séparément le devenir des indications apprises à la visite passée.
-  // À ce stade, seules la famille et la règle d'admission sont nécessaires.
+  // Track the outcome of hints learned on the previous visit separately.
+  // Only the family and admission rule are needed here.
   function proposals(stats, learned, reason) {
     stats.proposals = [];
     for (const item of learned) {

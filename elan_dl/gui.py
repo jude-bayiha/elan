@@ -1,4 +1,4 @@
-"""Fenêtre native, facultative. Le moteur ne dépend pas de GTK."""
+"""Optional native window. The engine works independently of GTK."""
 from pathlib import Path
 from threading import Event, Thread
 

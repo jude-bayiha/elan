@@ -1,7 +1,7 @@
 "use strict";
 
-// La messagerie native reçoit les bornes, les métadonnées de version et des
-// mesures structurées. Les URL et les en-têtes de requête restent dans Firefox.
+// Native messaging receives boundaries, version metadata and structured
+// measurements. URLs and request headers stay in Firefox.
 const host = browser.runtime.connectNative("io.elan.navigation");
 let serial = 0, connected = false, enabled = true;
 let control = false, logging = true, saved = null;
@@ -12,8 +12,8 @@ const cooldown = new Map();
 const blocked = key => (cooldown.get(key) || 0) > Date.now();
 const critical = new Map();
 const scheduler = new ImageScheduler({blocked, busyView() {
-  // Ne différer que les nouvelles plages. L'original et les plages déjà
-  // lancées poursuivent leur progression, même lors de transitions répétées.
+  // Defer only new ranges. The original stream and active ranges keep
+  // progressing even during repeated transitions.
   const now = performance.now();
   for (const tab of tabs.values()) {
     if (!tab.view) continue;
@@ -60,7 +60,7 @@ function record(event) {
     return;
   }
   if (!connected) return;
-  // L'affichage d'une page n'attend jamais l'écriture sur disque.
+  // Page rendering never waits for disk writes.
   ask({op: "journal", event}).then(ok => { saved = ok === true; });
 }
 const ready = ask({op: "ping"}).then(ok => {
@@ -133,15 +133,15 @@ browser.webRequest.onBeforeRequest.addListener(d => {
     html: true, until: performance.now() + 1800});
   tab.candidates = [];
   tab.dependencies = [];
-  // Ne pas retenir les adresses d'une page interrompue ou jamais terminée.
+  // Discard addresses from interrupted or unfinished pages.
   clearTimeout(tab.expiry);
   tab.expiry = setTimeout(() => forgetHints(tab), 600000);
   starts.get(d.tabId)?.(tab);
   badge(d.tabId, control ? "T" : "");
 }, {urls: http, types: ["main_frame"]});
 
-// Firefox peut remettre document_start avant l'événement réseau non bloquant.
-// Une navigation ne peut servir qu'à un document, même lors d'un rechargement.
+// Firefox can deliver document_start before the nonblocking network event.
+// Each navigation belongs to one document, even on reload.
 function startPage(id, url, msg) {
   function claim(tab) {
     if (!tab?.stats.observed || tab.stats.claimed) return null;
@@ -182,7 +182,7 @@ function skip(stats, reason) {
   if (stats && !stats.logged) stats.exclusions[reason] = (stats.exclusions[reason] || 0) + 1;
 }
 
-// Le HTML, les scripts, le CSS et les polices continuent sans filtre de contenu.
+// HTML, scripts, CSS and fonts pass through without content filtering.
 const renderScope = {urls: http, types: ["main_frame", ...dependencies.types]};
 browser.webRequest.onResponseStarted.addListener(d => {
   const item = critical.get(d.requestId);
@@ -194,8 +194,8 @@ function finishCritical(d) {
   if (!item) return;
   critical.delete(d.requestId);
   if (item.html && item.firstByte && !d.error && !d.redirectUrl) {
-    // Les bornes de Navigation Timing peuvent coïncider même pour un
-    // document diffusé par morceaux. Garder une mesure réseau de secours.
+    // Navigation Timing timestamps can coincide even for streamed documents.
+    // Keep a network timing fallback.
     item.stats.documentMs = Math.max(0, Math.round(d.timeStamp - item.firstByte));
   }
   if (!item.html) {
@@ -221,8 +221,8 @@ browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
 
-// Après le bilan initial, ne suivre que les bornes des requêtes de l'onglet.
-// Un import ou un fetch peut débuter avant la remise du message de changement.
+// After the initial report, track only request boundaries for this tab.
+// An import or fetch may start before the transition message arrives.
 const dynamic = {urls: http, types: [...dependencies.types, "xmlhttprequest"]};
 browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = tabs.get(d.tabId);
@@ -273,8 +273,8 @@ function handleView(tab, msg) {
   return true;
 }
 
-// Lire la géométrie uniquement pour les requêtes déjà admises. Une réponse
-// tardive d'un ancien document ne peut ni lancer ni modifier un transfert.
+// Read geometry only for admitted requests. Late replies from a previous
+// document cannot start or change a transfer.
 function updateLayout(id, delay = 28) {
   const tab = tabs.get(id);
   if (!tab || (tab.layoutTimer != null && !tab.refreshing)) return;
@@ -294,13 +294,13 @@ function updateLayout(id, delay = 28) {
         jobs.forEach((j, i) => { if (!j.slots) j.rank = result.ranks[i]; });
         scheduler.wake();
       }).catch(() => {});
-    // Réévaluer les priorités pendant la file, y compris après défilement.
+    // Recheck queued priorities as the viewport changes.
     updateLayout(id, 240);
   }, delay);
 }
 
-// Un seul motif principal par requête. Conserver séparément les autres
-// obstacles détectés à la même étape, sans analyser les réponses privées.
+// Assign one primary reason per request. Record other obstacles at the
+// same stage separately without inspecting private responses.
 function exclude(stats, reasons) {
   if (!stats || stats.logged) return;
   skip(stats, reasons[0]);
@@ -313,7 +313,7 @@ browser.webRequest.onBeforeSendHeaders.addListener(d => {
   const stats = tabs.get(d.tabId)?.stats;
   if (!stats?.observed) return;
   const u = new URL(d.url);
-  // Firefox peut demander sa propre icône plusieurs fois par navigation.
+  // Firefox may request its own icon several times per navigation.
   if (u.pathname === "/favicon.ico") {
     if (!stats.logged) stats.icons++;
     return;
@@ -384,8 +384,8 @@ function inspectResponse(d) {
 browser.webRequest.onHeadersReceived.addListener(inspectResponse, scope,
   ["blocking", "responseHeaders"]);
 
-// Le flux original continue de s’afficher. On ne complète sa fin que si toutes les
-// plages sont déjà arrivées, vérifiées et de la même version. Sinon Firefox poursuit.
+// Keep displaying the original stream. Append the tail only when all ranges
+// have arrived, passed validation and match the same version.
 function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
   let filter;
   try { filter = browser.webRequest.filterResponseData(d.requestId); }
@@ -422,8 +422,8 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
       return;
     }
     const duration = performance.now() - started;
-    // Comparer au débit du début de cette réponse. C'est un indice pour
-    // modérer les prochains essais, jamais une mesure du temps gagné.
+    // Compare with initial throughput to throttle later attempts.
+    // This estimate does not measure time saved.
     const slow = issue === "assemble" &&
       (total / Math.max(duration, 1) < baseline * 1.12 || read - inserted > total * 0.15);
     if (slow) {
@@ -445,8 +445,8 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
     if (ended) return;
     end(issue);
     if (job.slots && enabled && !control && !["navigation", "pause"].includes(issue)) rest(120000);
-    // Firefox ne permet pas disconnect() avant onstart. En cas d'annulation
-    // précoce, lui rendre la main dès que le filtre est initialisé.
+    // Firefox disallows disconnect() before onstart. On early cancellation,
+    // return control as soon as the filter initializes.
     function release() {
       try { filter.disconnect(); } catch (_) { /* Déjà terminé. */ }
     }
@@ -482,8 +482,8 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
       const elapsed = performance.now() - started;
       if (cursor > total / 4) return fallback(job.queued ? "file_avancee" : "rapide");
       if (elapsed < 96 || cursor < 32768) return;
-      // Pour une taille intermédiaire, attendre 160 ms et ne réserver de
-      // plage que si la durée projetée du flux initial atteint 1,2 seconde.
+      // For medium images, wait 160 ms and reserve a range only if the
+      // projected original transfer time reaches 1.2 seconds.
       if (total < 1048576) {
         if (elapsed < 160) return;
         if (total * elapsed < cursor * 1200) return fallback("rapide");
@@ -528,7 +528,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
           response.headers.get("content-range") !== `bytes ${part.start}-${part.stop - 1}/${total}`) {
         return fallback("plage");
       }
-      // Compter aussi les fragments déjà lus lors d'une annulation ou d'un repli.
+      // Count fragments already read on cancellation or fallback.
       const data = new ArrayBuffer(size), bytes = new Uint8Array(data);
       const reader = response.body.getReader();
       let offset = 0;
@@ -608,8 +608,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (!sender.tab || sender.frameId !== 0 || sender.tab.incognito || !enabled) return;
   const url = new URL(sender.url);
   if (!["http:", "https:"].includes(url.protocol)) return;
-  // Une extension chargée à chaud reçoit aussi les anciens documents. Seules
-  // les navigations vues depuis leur requête principale sont interprétables.
+  // A newly loaded extension also sees existing documents. Only interpret
+  // navigations observed from their main request onward.
   if (msg.op === "start") {
     if (msg.navigation < performance.timeOrigin) return;
     return startPage(sender.tab.id, url, msg);

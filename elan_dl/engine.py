@@ -1,4 +1,4 @@
-"""Téléchargement HTTP(S) en plages parallèles, sans privilèges sous Linux."""
+"""Parallel HTTP(S) range downloads without elevated privileges on Linux."""
 from __future__ import annotations
 
 import hashlib
@@ -25,7 +25,7 @@ TIMEOUT = (8, 15)
 
 
 class DownloadError(Exception):
-    """Erreur à afficher sans exposer l’URL ou ses paramètres."""
+    """User-facing error that discloses neither the URL nor its parameters."""
 
 
 class Cancelled(DownloadError):
@@ -33,7 +33,7 @@ class Cancelled(DownloadError):
 
 
 class UseSingle(Exception):
-    """Le serveur ne permet plus de combiner les plages en toute sécurité."""
+    """The server can no longer guarantee consistent ranges."""
 
 
 @dataclass(frozen=True)
@@ -82,14 +82,14 @@ def filename(url):
 def _session():
     s = requests.Session()
     s.headers.update({"Accept-Encoding": "identity", "User-Agent": "Elan/0.1"})
-    # Un lien externe ne doit pas récupérer d’identifiants dans ~/.netrc.
+    # Prevent external links from picking up credentials from ~/.netrc.
     s.auth = lambda request: request
     return s
 
 
 @contextmanager
 def _get(session, url, headers=None):
-    """Suivre les redirections avec une limite, sans rétrograder HTTPS."""
+    """Follow a bounded number of redirects without downgrading HTTPS."""
     for _ in range(8):
         validate_url(url)
         with session.get(url, headers=headers, stream=True, allow_redirects=False,
@@ -121,7 +121,7 @@ def _validator(headers):
         if re.fullmatch(r'"[^"\x00-\x20\x7f]*"', tag):
             return "ETag", tag
         return None
-    # RFC 9110 §8.8.2.2. Un horodatage trop récent est ambigu.
+    # RFC 9110 §8.8.2.2. A recent timestamp may be ambiguous.
     try:
         modified = headers["Last-Modified"]
         age = parsedate_to_datetime(headers["Date"]) - parsedate_to_datetime(modified)
@@ -133,7 +133,7 @@ def _validator(headers):
 
 
 def _check_range(response, start, stop, total=None):
-    """stop est exclusif, contrairement à la borne de fin dans HTTP."""
+    """The stop offset is exclusive. HTTP end offsets are inclusive."""
     match = re.fullmatch(r"bytes (\d{1,19})-(\d{1,19})/(\d{1,19})",
                          response.headers.get("Content-Range", ""), re.I)
     if response.status_code != 206 or not match:
@@ -156,18 +156,18 @@ def range_headers(start, stop, validator):
 
 
 class Planner:
-    """Ajuste la concurrence et la taille du prochain bloc d’après le débit utile."""
+    """Adjust concurrency and the next block size based on useful throughput."""
 
     def __init__(self, limit, initial_rate):
         self.limit = limit
         self.target = min(2, limit)
         self.best = 1
         self.best_rate = initial_rate
-        # Au-delà de huit flux, mesurer le gain sur de courtes séries de plages
-        # de taille égale avant de répartir les gros blocs.
+        # Above eight streams, measure gains on short batches of equal ranges
+        # before scheduling larger blocks.
         self.probing = limit > STANDARD_MAX
         if self.probing:
-            # Environ 100 ms de données par flux, entre 256 et 512 Kio.
+            # About 100 ms of data per stream, bounded to 256–512 KiB.
             units = min(4, round(0.1 * initial_rate / INITIAL))
         else:
             units = min(8, round(initial_rate / INITIAL))
@@ -206,14 +206,14 @@ class Planner:
             self.hold = 2
         if self.probing and self.target <= measured:
             self.probing = False
-            # Un palier sans gain fixe le plafond pour le reste de ce fichier.
+            # A step with no gain fixes the ceiling for the rest of this file.
             self.limit = self.target
         if self.limit == 1:
-            # Si deux connexions n’aident pas, éviter de payer un aller-retour
-            # par petit bloc. Conserver la borne de reprise de 8 Mio.
+            # If two streams do not help, avoid a round trip per small block.
+            # Keep the 8 MiB retry limit.
             self.block = MAX_BLOCK
         elif not self.probing:
-            # Viser deux secondes par requête une fois la montée en charge terminée.
+            # Target two seconds per request after ramp-up.
             self.block = min(MAX_BLOCK, max(INITIAL, round(2 * per_stream / INITIAL) * INITIAL))
         self.samples = self.volume = 0
         self.since = now
@@ -274,7 +274,7 @@ class _Transfer:
             if end is not None and pos != end:
                 raise requests.ConnectionError("Réponse incomplète")
         except requests.RequestException:
-            # Une nouvelle tentative réécrira la plage depuis son début.
+            # A retry rewrites the entire range from its starting offset.
             self.report(delta=start - pos)
             raise
 
@@ -318,8 +318,8 @@ class _Transfer:
             try:
                 while pending or pos < self.total:
                     self.check()
-                    # Pendant la mesure, les flux d’une série doivent finir avant
-                    # d’en ouvrir d’autres. Ensuite, réaffecter chaque flux libéré.
+                    # During sampling, wait for the entire batch before opening more streams.
+                    # Afterwards, reassign each stream as it becomes available.
                     schedule = not (plan.probing and pending)
                     while schedule and pos < self.total and len(pending) < plan.target:
                         if not idle:
@@ -327,7 +327,7 @@ class _Transfer:
                             s.cookies.update(cookies)
                             idle.append(s)
                         s = idle.pop()
-                        # Sur la fin, garder assez de plages pour les flux libres.
+                        # Leave enough ranges for idle streams near the end.
                         remaining = self.total - pos
                         slots = plan.target - len(pending)
                         block = min(plan.block, max(INITIAL, (remaining + slots - 1) // slots))
@@ -374,7 +374,7 @@ class _Transfer:
                         raise UseSingle("Premier segment incomplet.") from err
                     final_url = r.url
                 if self.total > INITIAL:
-                    # Les négociations DNS et TLS ne mesurent pas le débit des données.
+                    # Exclude DNS and TLS setup from data throughput.
                     rate = INITIAL / max(0.001, time.monotonic() - first_byte)
                     self.parallel(session, final_url, validator, limit, rate)
                 return
@@ -392,7 +392,7 @@ class _Transfer:
 
 
 def download(url, path, *, limit=4, sha256=None, progress=None, cancel=None):
-    """Créer un nouveau fichier vérifié. Ne jamais remplacer un fichier existant."""
+    """Create a verified file without replacing an existing target."""
     validate_url(url)
     if type(limit) is not int or not 1 <= limit <= MAX_STREAMS:
         raise DownloadError(f"Choisis entre 1 et {MAX_STREAMS} connexions.")
@@ -426,6 +426,6 @@ def download(url, path, *, limit=4, sha256=None, progress=None, cancel=None):
             raise DownloadError("Empreinte SHA-256 incorrecte. Le fichier a été rejeté.")
         os.fsync(out.fileno())
         t.check()
-        # Un lien atomique ne peut pas écraser un fichier créé pendant le transfert.
+        # An atomic link cannot overwrite a file created during the transfer.
         os.link(out.name, path)
         return Result(path, t.done, elapsed, actual, t.peak, t.fallback)

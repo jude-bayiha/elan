@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lanceur XDG d’Élan pour la session courante, sans droits administrateur."""
+"""Per-user XDG launcher for Élan without elevated privileges."""
 import argparse
 import os
 import json
@@ -114,7 +114,7 @@ def check_paths():
 
 
 def install_binary():
-    """Mettre à jour uniquement le moteur et sa fenêtre, sans toucher à Firefox."""
+    """Update only the engine and its window, leaving Firefox untouched."""
     APP.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=APP.parent) as tmp:
         binary = Path(tmp) / APP.name

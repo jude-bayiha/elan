@@ -1,4 +1,4 @@
-"""Préparation facultative du profil Firefox habituel. N'ouvre pas le navigateur."""
+"""Optional setup for the usual Firefox profile without launching the browser."""
 import configparser
 import hashlib
 import io
@@ -22,7 +22,7 @@ STATE = BASE / "profil-principal.json"
 
 
 def default_profile(roots):
-    """Le Default d'une installation prévaut sur le Default générique de ProfileN."""
+    """An installation's Default takes precedence over the generic ProfileN Default."""
     choices = set()
     for root in roots:
         ini = configparser.ConfigParser(interpolation=None)
@@ -51,8 +51,8 @@ def extension_zip(folder):
 
 
 def new_file(path, content, permissions=0o600):
-    # Le nom final ne devient visible qu'une fois le fichier entièrement écrit.
-    # link échoue sans remplacer un fichier ou lien apparu entre-temps.
+    # Publish the final filename only after writing the entire file.
+    # A concurrent file or symlink causes link to fail without overwriting it.
     with tempfile.NamedTemporaryFile(dir=path.parent) as stream:
         os.fchmod(stream.fileno(), permissions)
         stream.write(content)
@@ -69,7 +69,7 @@ def _replace(path, content):
 
 
 def refresh(folder):
-    """Actualiser notre ZIP intact et son empreinte, sans ouvrir le profil Firefox."""
+    """Update our unmodified ZIP and its digest without opening the Firefox profile."""
     if STATE.is_symlink() or not STATE.is_file():
         raise ValueError("Aucune préparation reconnue pour le profil habituel.")
     state = json.loads(STATE.read_text())
@@ -116,7 +116,7 @@ def prepare(profile, folder, downloads):
     prefs = profile / "user.js"
     if any(os.path.lexists(p) for p in (STATE, MENU, archive)):
         raise ValueError("Préparation existante ou chemin occupé. Aucun fichier remplacé.")
-    # Ne créer que des fichiers absents. Le journal privé suffit pour le retour arrière.
+    # Create only missing files. The private record is sufficient for rollback.
     files = {archive: extension_zip(folder), MENU: menu()}
     if not os.path.lexists(prefs) and not pref_already_set(profile):
         files[prefs] = USER_JS

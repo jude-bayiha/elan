@@ -1,4 +1,4 @@
-"""Messagerie native Firefox. Le processus ne reçoit aucune URL et ne fait aucun accès réseau."""
+"""Firefox native messaging host. Receives no URLs and never accesses the network."""
 import json
 import struct
 import sys
@@ -27,8 +27,8 @@ def plan(total, tag, offset=0, slots=2):
     validator = _validator({"ETag": tag})
     if not validator:
         return None
-    # Laisser la réponse originale livrer le début du fichier immédiatement.
-    # Le dernier tiers supplémentaire est réservé aux plus grosses ressources.
+    # Let the original response deliver the first bytes immediately.
+    # Reserve the last extra third for the largest resources.
     streams = 3 if slots == 2 and total >= THREE_STREAMS else 2
     remaining = total - offset
     return [{"start": start, "stop": stop, "headers": range_headers(start, stop, validator)}

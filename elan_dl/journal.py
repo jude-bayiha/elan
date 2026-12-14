@@ -1,4 +1,4 @@
-"""Journal de diagnostic Firefox. Seuls les compteurs et codes autorisés sortent du navigateur."""
+"""Firefox diagnostics. Only approved counts and codes leave the browser."""
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -240,7 +240,7 @@ def _view(event):
 
 
 def valid(event):
-    """Ne jamais accepter de texte libre, d'en-tête ni de données de page."""
+    """Reject free text, headers and page data."""
     if type(event) is not dict:
         return False
     if event == {"type": "demarrage"}:
@@ -342,7 +342,7 @@ def clear():
 
 
 def _lines():
-    # Relâcher le verrou avant le calcul des statistiques.
+    # Release the lock before computing statistics.
     data = []
     with locked() as folder:
         for name in (PREVIOUS, CURRENT):
@@ -368,7 +368,7 @@ def _render_summary(rows):
         items = [p["rendu"]["familles"][key] for p in rows]
         totals = {k: sum(item[k] for item in items)
                   for k in ("nombre", "avant", "inconnues", "octets", "anticipes")}
-        # Ne pas confondre une période sans premier affichage et une durée nulle.
+        # Distinguish missing first paint from a zero duration.
         values = [item["actif_ms"] for p, item in zip(rows, items) if p["fcp_ms"] and item["nombre"]]
         groups[key] = {**totals, "actif_ms": _periods(values, include_zero=True),
                        "fin_ms": _periods(i["fin_ms"] for i in items)}
@@ -419,7 +419,7 @@ def summary():
             continue
         if event["type"] != "demarrage":
             batches[schema].append(event)
-    # Ne pas mélanger les mesures de la version précédente avec les nouveaux essais.
+    # Keep measurements from previous schema versions separate.
     schema = max((key for key, rows in batches.items() if rows), default=1)
     pages = {mode: [] for mode in MODES}
     views = {mode: [] for mode in MODES}

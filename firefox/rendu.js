@@ -1,8 +1,8 @@
 "use strict";
 
-// Les noms de ressources servent uniquement au classement dans le document.
-// Le rapport contient des clés fixes et des entiers, même pour les entrées
-// masquées par Firefox ou pour une navigation interrompue.
+// Resource names are used only for classification within the document.
+// Reports contain fixed keys and integers even when Firefox hides
+// entries or navigation is interrupted.
 const ElanRender = (() => {
   const types = {style: "css", script: "js", font: "polices", image: "images"};
   const groups = ["css", "js", "polices", "images", "donnees", "autres"];
@@ -24,8 +24,8 @@ const ElanRender = (() => {
     return "autres";
   }
 
-  // Durée de l'union des intervalles, tronquée au premier affichage.
-  // Le transfert peut inclure file d'attente, connexion et attente du serveur.
+  // Measure the union of intervals clipped at first paint.
+  // Transfer time may include queueing, connection setup and server wait.
   function union(intervals) {
     let end = 0, total = 0;
     for (const [a, b] of intervals.sort((x, y) => x[0] - y[0])) {

@@ -1,7 +1,7 @@
 "use strict";
 
-// L'ordonnanceur réserve uniquement les plages supplémentaires. La réponse
-// initiale avance même quand le candidat n'a pas encore de place.
+// The scheduler reserves only extra ranges. The original response
+// continues while a candidate waits for a slot.
 class ImageScheduler {
   constructor({blocked, documentBusy = () => false, busyView = () => null, now = () => performance.now(),
                delay = (fn, ms) => setTimeout(fn, ms), clear = id => clearTimeout(id)}) {
@@ -33,7 +33,7 @@ class ImageScheduler {
   ready(job) {
     if (!this.jobs.has(job) || job.readyAt !== null) return;
     job.readyAt = this.now();
-    // Regrouper les sondes voisines pour comparer leurs priorités.
+    // Batch nearby probes to compare priorities.
     this.wake();
   }
 
@@ -78,7 +78,7 @@ class ImageScheduler {
           waiting.push(j);
         }
       }
-      // Somme du débit observé sur les originaux, en octets par ms.
+      // Aggregate original stream throughput in bytes per millisecond.
       if (age >= 96) rate += j.position / age;
     }
     if (!waiting.length) return;
@@ -88,8 +88,8 @@ class ImageScheduler {
       if (j.rank === 0) return 1;
       return j.rank + 1;
     };
-    // Laisser le document principal et ses dépendances avancer. Une requête
-    // longue ne peut pas bloquer indéfiniment les plages d'un autre onglet.
+    // Give the main document and dependencies a head start. A slow request
+    // cannot block another tab's ranges indefinitely.
     const documentBusy = this.documentBusy();
     const view = this.busyView();
     const delayFor = j => {
@@ -117,8 +117,8 @@ class ImageScheduler {
       if (now - j.readyAt < delayFor(j)) defer(j);
       else eligible.push(j);
     }
-    // À priorité égale, servir d'abord un autre onglet. Le vieillissement
-    // empêche une suite de petits fichiers de toujours passer devant un gros.
+    // Break priority ties by serving another tab first. Aging prevents
+    // a series of small files from starving a large one.
     const order = (a, b) => {
       const occupied = j => Number(active.some(x => x.tabId === j.tabId));
       const cost = j => (j.total - j.position) / 1024 - (now - j.readyAt) * 8;
@@ -128,7 +128,7 @@ class ImageScheduler {
     while (eligible.length && used < capacity) {
       eligible.sort(order);
       const j = eligible[0];
-      // Ne pas lancer une aide hors écran pendant un transfert visible.
+      // Avoid starting offscreen work during a visible transfer.
       if (priority(j) < 2 && (active.length || waiting.some(x => priority(x) >= 2))) break;
       eligible.shift();
       const alone = this.jobs.size === 1 && !j.stats.hidden && j.rank !== 0;
