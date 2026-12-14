@@ -40,6 +40,21 @@ function step(ms) { now += ms; queue.run(); }
         result = subprocess.run(["gjs", "-c", script + fixture + body], text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_document_busy_and_timeout(self):
+        self.check("""
+queue.documentBusy = () => true;
+const job = add(1);
+step(60); step(120);
+check(!slots && job.renderWait && job.stats.renderWaits === 1 && job.stats.queued === 1);
+step(280);
+check(job.slots > 0 && job.stats.resumed === 1 && job.stats.renderWaits === 1);
+job.cancel();
+const next = add(2);
+step(50); check(!next.slots);
+queue.documentBusy = () => false;
+step(5); check(next.slots > 0);
+""")
+
     def test_visible_and_critical(self):
         self.check("""
 const low = add(1,0), visible = add(1), high = add(1,3);
