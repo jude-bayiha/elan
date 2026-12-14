@@ -1,0 +1,24 @@
+:root { color-scheme:light dark; --accent:light-dark(#006c66,#69dbc8); --muted:light-dark(#566765,#b2c4c4); --rule:light-dark(#dce5e4,#40504e); --panel:light-dark(#eff7f6,#203535); color:light-dark(#172d2b,#f5faf8); background:light-dark(#fff,#1c2224); font:14px/1.48 system-ui,sans-serif }
+*{box-sizing:border-box}body,p,dd,dl,h1{margin:0}header,dl>div{display:flex;align-items:center;gap:10px}
+.popup{width:382px;max-width:100%;padding:13px 17px}strong{font-size:20px;letter-spacing:-.6px}
+button{margin-left:auto;border:none;border-radius:8px;color:var(--accent);background:var(--panel);font:600 13px system-ui;padding:8px 13px;cursor:pointer}
+button:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+#state{font-size:13px;color:var(--accent);margin:10px 0}
+.time{display:flex;background:var(--panel);padding:11px 0;border-radius:12px}
+.time>div{display:grid;gap:2px;padding-left:14px;width:50%}.time>div+div{border-left:1px solid var(--rule)}
+span,footer{font-size:12px;color:var(--muted)}b,dd{font-variant-numeric:tabular-nums}b{font-size:22px}
+dl{font-size:13px;margin:9px 0}dl>div{justify-content:space-between;padding:1.5px 0}dd{font-weight:650}
+footer{border-top:1px solid var(--rule);padding-top:10px}
+.home{max-width:590px;margin:clamp(35px,14vh,170px) auto 30px;padding:0 28px;font-size:16px}
+.home header{color:var(--accent);font-weight:600;gap:12px}.home h1{font-size:clamp(30px,5vw,43px);letter-spacing:-1.7px;line-height:1.13;margin:26px 0 18px}
+.home p{line-height:1.65;color:var(--muted);margin-bottom:20px}
+.home footer{font-size:14px;line-height:1.6;margin-top:26px;padding-top:18px}
+kbd{font:600 14px system-ui;border:1px solid var(--rule);border-bottom-width:2px;padding:1px 6px;border-radius:5px}
+nav{display:flex;margin-top:13px;border-radius:10px;padding:3px;gap:3px;background:var(--panel)}
+nav button{width:50%;margin:0;color:var(--muted);padding:6px}
+nav button[aria-pressed=true]{background:var(--accent);color:light-dark(white,#142322)}
+.options,label{display:flex;align-items:center}.options{justify-content:space-between}
+label{cursor:pointer;gap:6px;font-weight:600;font-size:13px;color:var(--accent)}
+input{margin:0;accent-color:var(--accent)}#saved{margin:6px 0;font-weight:550}
+#report-state{color:var(--accent);font-size:13px;margin:10px 0}
+#history dd{max-width:52%;text-align:right;font-size:12px}dd span{color:inherit}
