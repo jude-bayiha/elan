@@ -25,6 +25,31 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 
 class JournalTest(unittest.TestCase):
+    def test_views_stay_separate_from_pages_and_interrupted_measurements(self):
+        view = dict(type="vue", page=PAGE["page"], mode="actif", issue="stable", duree_ms=820,
+                    premier_ms=140, controle_ms=460, stable_ms=610, ressources=5, js=2, modules=1,
+                    donnees=2, css=1, octets_visibles=4500, actif_js_ms=70, actif_donnees_ms=120,
+                    attentes_images=1, tronque=0)
+        self.assertTrue(journal.record(PAGE))
+        for row in (view, dict(view, issue="remplacee", stable_ms=0, premier_ms=20),
+                    dict(view, mode="temoin", attentes_images=0, controle_ms=0, stable_ms=800)):
+            self.assertTrue(request("journal", event=row))
+        for change in ({"path": "/secret"}, {"issue": "secret"}, {"mode": "secret"}, {"js": True},
+                       {"ressources": 513}, {"ressources": 4}, {"duree_ms": 8001}, {"stable_ms": 0},
+                       {"premier_ms": 0}, {"controle_ms": 611}, {"modules": 3}, {"mode": "temoin"},
+                       {"tronque": -1}, {"actif_js_ms": 900}, {"issue": "masquee"}, {"page": "secret"}):
+            self.assertFalse(journal.record(dict(view, **change)), change)
+        report = request("bilan")
+        self.assertEqual((report["schema"], report["anciens"], report["lignes_ignorees"]), (7, 1, 0))
+        self.assertEqual(report["modes"]["actif"]["pages"], 0)
+        active = report["modes"]["actif"]["vues"]
+        self.assertEqual(active["issues"], {"stable": 1, "remplacee": 1})
+        self.assertEqual(active["premier_ms"], {"n": 1, "mediane_ms": 140, "p90_ms": 140})
+        self.assertEqual(active["modules"], 2)
+        self.assertEqual(report["modes"]["temoin"]["vues"]["controle_ms"]["n"], 0)
+        self.assertIn("1 stabilisées sur 2", subprocess.check_output([ELAN, "--stats"], text=True))
+        self.assertNotIn("secret", self.path.read_text())
+
     def test_preload_decisions_conserve_requests_and_filter_sensitive_keys(self):
         groups = {key: dict.fromkeys(journal.FAMILY, 0) for key in journal.FAMILIES}
         groups["js"].update(nombre=15, avant=7, octets=985000, inconnues=4, anticipes=1)
@@ -64,6 +89,16 @@ class JournalTest(unittest.TestCase):
         output = subprocess.check_output([ELAN, "--stats"], text=True)
         self.assertIn("2 retenues sur 18", output)
         self.assertIn("déjà découverte par Firefox", output)
+        new_page = dict(page, controle_ms=490, modules=2, modules_anticipes=1)
+        new_image = dict(image, attente_vue=1)
+        self.assertTrue(journal.record(new_page))
+        self.assertTrue(journal.record(new_image))
+        for bad in (dict(new_page, modules=16), dict(new_page, modules_anticipes=2),
+                    dict(new_page, controle_ms=False), dict(new_image, attente_rendu=0)):
+            self.assertFalse(journal.record(bad))
+        current = journal.summary()
+        self.assertEqual((current["schema"], current["anciens"], current["assemblages"]), (7, 4, 1))
+        self.assertEqual(current["modes"]["actif"]["controle_ms"]["mediane_ms"], 490)
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

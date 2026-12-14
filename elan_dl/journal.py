@@ -88,6 +88,13 @@ PAGE_V5 = PAGE_V4 | {"rendu", "attentes_rendu"}
 IMAGE_V5 = IMAGE_V4 | {"attente_rendu"}
 PAGE_V6 = PAGE_V5 | {"decisions"}
 IMAGE_V6 = IMAGE_V5 | {"dependances_en_cours"}
+PAGE_V7 = PAGE_V6 | {"controle_ms", "modules", "modules_anticipes"}
+IMAGE_V7 = IMAGE_V6 | {"attente_vue"}
+VIEW_COUNTS = {"premier_ms", "controle_ms", "stable_ms", "duree_ms", "ressources", "js", "modules",
+               "css", "donnees", "octets_visibles", "actif_js_ms", "actif_donnees_ms",
+               "attentes_images", "tronque"}
+VIEW = {"type", "page", "mode", "issue"} | VIEW_COUNTS
+VIEW_ENDS = ("stable", "remplacee", "masquee", "quitte", "expiration")
 DEPENDENCIES = ("js", "css", "polices")
 DECISION_COUNTS = ("examinees", "retenues", "nouvelles", "proposees", "lancees_nouvelles")
 DECISION_KEYS = set(DECISION_COUNTS) | {"exclusions", "non_lancees"}
@@ -123,6 +130,8 @@ DEPENDENCY_SKIPS = {
 
 
 def version(event):
+    if event.keys() in (PAGE_V7, IMAGE_V7, VIEW):
+        return 7
     if event.keys() in (PAGE_V6, IMAGE_V6):
         return 6
     if event.keys() in (PAGE_V5, IMAGE_V5):
@@ -210,6 +219,24 @@ def _decisions(event):
             and sum(row["retenues"] for row in data.values()) <= 3)
 
 
+def _view(event):
+    if (event["mode"] not in MODES or event["issue"] not in VIEW_ENDS
+            or not all(count(event[k]) for k in VIEW_COUNTS)):
+        return False
+    duration, stable = event["duree_ms"], event["stable_ms"]
+    return (duration <= 8000 and event["tronque"] <= 1 and event["ressources"] <= 512
+            and event["modules"] <= event["js"]
+            and event["js"] + event["donnees"] + event["css"] <= event["ressources"]
+            and (not event["actif_js_ms"] or event["js"] > 0)
+            and (not event["actif_donnees_ms"] or event["donnees"] > 0)
+            and max(event["actif_js_ms"], event["actif_donnees_ms"]) <= duration
+            and (event["mode"] == "actif" or event["attentes_images"] == 0)
+            and bool(stable) == (event["issue"] == "stable")
+            and (not stable or 0 < event["premier_ms"] <= stable <= duration)
+            and event["premier_ms"] <= duration
+            and (not event["controle_ms"] or 0 < event["premier_ms"] <= event["controle_ms"] <= (stable or duration)))
+
+
 def valid(event):
     """Ne jamais accepter de texte libre, d'en-tête ni de données de page."""
     if type(event) is not dict:
@@ -218,13 +245,19 @@ def valid(event):
         return True
     if not isinstance(event.get("page"), str) or not re.fullmatch(r"[0-9a-f]{32}", event["page"]):
         return False
-    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6) and event["type"] == "page":
+    if event.keys() == VIEW and event["type"] == "vue":
+        return _view(event)
+    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6, PAGE_V7) and event["type"] == "page":
         skips = event["exclusions"]
         return (event["mode"] in MODES and type(skips) is dict and skips.keys() <= SKIPS.keys()
                 and all(count(v) for v in skips.values())
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions",
                                                                 "motifs_secondaires", "rendu", "decisions"})
                 and _coverage(event) and _render(event) and _decisions(event)
+                and ("modules" not in event or (
+                    event["modules"] <= event["rendu"]["familles"]["js"]["nombre"]
+                    and event["modules_anticipes"] <= event["rendu"]["familles"]["js"]["anticipes"]
+                    and not (event["onglet_masque"] and event["controle_ms"])))
                 and event.get("preconnexions", 0) <= 2 and event.get("retrouves", 0) <= event["prechargements"]
                 and event.get("onglet_masque", 0) <= 1
                 and event.get("reprises", 0) <= event.get("mises_en_file", 0)
@@ -233,12 +266,13 @@ def valid(event):
                 and event.get("supplement_768", 0) <= min(3, event.get("hors_budget", 0))
                 and bool(event.get("hors_budget")) == bool(event.get("octets_hors_budget"))
                 and event["tailles_nulles"] <= event["ressources"] and event["prechargements"] <= 3)
-    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6) and event["type"] == "image":
+    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6, IMAGE_V7) and event["type"] == "image":
         return (isinstance(event["issue"], str) and event["issue"] in OUTCOMES
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "issue"})
                 and event.get("externe", 0) <= 1 and event.get("temporisation", 0) <= 1
                 and event.get("prioritaire", 0) <= 1 and event.get("file_ms", 0) <= 2500
                 and event.get("nouvelle_admission", 0) <= 1 and event.get("attente_rendu", 0) <= 1
+                and event.get("attente_vue", 0) <= event.get("attente_rendu", 0)
                 and event.get("sonde_octets", 0) <= event["octets_attendus"] // 4
                 and 1 <= event["octets_attendus"] <= 16 * 1024**2 and event["requetes"] <= 2
                 and event["octets_inseres"] <= event["octets_lus"]
@@ -356,8 +390,18 @@ def _decision_summary(rows):
     return result
 
 
+def _view_summary(rows):
+    finished = [r for r in rows if r["issue"] == "stable"]
+    return {"nombre": len(rows), "issues": dict(Counter(r["issue"] for r in rows)),
+            **{k: _periods(r[k] for r in finished) for k in ("premier_ms", "controle_ms", "stable_ms")},
+            **{k: sum(r[k] for r in rows) for k in ("js", "modules", "css", "donnees", "octets_visibles",
+                                                     "attentes_images", "tronque", "ressources")},
+            **{k: _periods((r[k] for r in finished if r[family]), include_zero=True)
+               for k, family in (("actif_js_ms", "js"), ("actif_donnees_ms", "donnees"))}}
+
+
 def summary():
-    batches = {i: [] for i in range(1, 7)}
+    batches = {i: [] for i in range(1, 8)}
     invalid = 0
     for line in _lines():
         try:
@@ -376,6 +420,7 @@ def summary():
     # Ne pas mélanger les mesures de la version précédente avec les nouveaux essais.
     schema = max((key for key, rows in batches.items() if rows), default=1)
     pages = {mode: [] for mode in MODES}
+    views = {mode: [] for mode in MODES}
     skips, secondary, outcomes = Counter(), Counter(), Counter()
     read = inserted = requests = external = stopped = added = 0
     for event in batches[schema]:
@@ -383,6 +428,8 @@ def summary():
             pages[event["mode"]].append(event)
             skips.update(event["exclusions"])
             secondary.update(event.get("motifs_secondaires", {}))
+        elif event["type"] == "vue":
+            views[event["mode"]].append(event)
         elif event["type"] == "image":
             outcomes[event["issue"]] += 1
             read += event["octets_lus"]
@@ -392,6 +439,10 @@ def summary():
             added += int(event.get("nouvelle_admission", 0) and event["issue"] == "assemble")
             stopped += event.get("temporisation", 0)
     modes = {mode: {"pages": len(rows),
+                    "vues": _view_summary(views[mode]) if schema >= 7 else None,
+                    "controle_ms": _periods(p.get("controle_ms", 0) for p in rows),
+                    "modules": sum(p.get("modules", 0) for p in rows),
+                    "modules_anticipes": sum(p.get("modules_anticipes", 0) for p in rows),
                     "decisions": _decision_summary(rows) if schema >= 6 else None,
                     "rendu": _render_summary(rows) if schema >= 5 else None,
                     "images_visibles_ms": _periods(p.get("images_visibles_ms", 0) for p in rows),
@@ -434,6 +485,21 @@ def display(report):
                 print(f"  {name} · médiane {metric['mediane_ms']} ms · "
                       f"p90 {metric['p90_ms']} ms · {metric['n']} mesures")
         print(f"  {group['prechargements']} préchargements · {group['octets_visibles']} octets visibles")
+        if group["vues"] is not None:
+            views = group["vues"]
+            print(f"  Au démarrage · {group['modules']} modules repérés · {group['modules_anticipes']} anticipés")
+            print(f"  Vues internes · {views['stable_ms']['n']} stabilisées sur {views['nombre']} · "
+                  f"{views['js']} scripts dont {views['modules']} modules · {views['donnees']} appels de données · "
+                  f"{views['attentes_images']} découpages différés")
+            for name, metric in (("Contrôle visible au démarrage", group["controle_ms"]),
+                                 ("Premier changement visible", views["premier_ms"]),
+                                 ("Contrôle visible dans la vue", views["controle_ms"]),
+                                 ("Stabilisation estimée", views["stable_ms"]),
+                                 ("Activité JavaScript réseau", views["actif_js_ms"]),
+                                 ("Activité des appels de données", views["actif_donnees_ms"])):
+                if metric["n"]:
+                    print(f"    {name} · médiane {metric['mediane_ms']} ms · "
+                          f"p90 {metric['p90_ms']} ms · {metric['n']} mesures")
         if report["schema"] >= 5 and group["pages"]:
             render = group["rendu"]
             for key, name in STAGES.items():
