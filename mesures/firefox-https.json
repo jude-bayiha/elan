@@ -1,0 +1,119 @@
+{
+  "description": "Mesures locales Firefox 162, HTTP/1.1 sur TLS. Douze feuilles de style et une image PNG de 1 383 213 octets. Chaque passage démarre dans un profil neuf. Les lignes sont dans l’ordre des essais.",
+  "mesures": [
+    {
+      "profil": "Firefox",
+      "limite_image_Kio_par_s_par_requete": 768,
+      "premier_affichage_ms": 406,
+      "chargement_ms": 2174,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox avec Élan",
+      "limite_image_Kio_par_s_par_requete": 768,
+      "premier_affichage_ms": 387,
+      "chargement_ms": 1335,
+      "image_octets_envoyes_serveur": 1478039,
+      "plages_recues_par_le_serveur": [
+        "bytes=691606-1383212"
+      ],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox avec Élan",
+      "limite_image_Kio_par_s_par_requete": 768,
+      "premier_affichage_ms": 386,
+      "chargement_ms": 1331,
+      "image_octets_envoyes_serveur": 1461655,
+      "plages_recues_par_le_serveur": [
+        "bytes=691606-1383212"
+      ],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox",
+      "limite_image_Kio_par_s_par_requete": 768,
+      "premier_affichage_ms": 401,
+      "chargement_ms": 2162,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox",
+      "limite_image_Kio_par_s_par_requete": 768,
+      "premier_affichage_ms": 420,
+      "chargement_ms": 2176,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox avec Élan",
+      "limite_image_Kio_par_s_par_requete": 768,
+      "premier_affichage_ms": 373,
+      "chargement_ms": 1326,
+      "image_octets_envoyes_serveur": 1461655,
+      "plages_recues_par_le_serveur": [
+        "bytes=691606-1383212"
+      ],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox",
+      "limite_image_Kio_par_s_par_requete": null,
+      "premier_affichage_ms": 402,
+      "chargement_ms": 401,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox avec Élan",
+      "limite_image_Kio_par_s_par_requete": null,
+      "premier_affichage_ms": 404,
+      "chargement_ms": 442,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox avec Élan",
+      "limite_image_Kio_par_s_par_requete": null,
+      "premier_affichage_ms": 391,
+      "chargement_ms": 427,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox",
+      "limite_image_Kio_par_s_par_requete": null,
+      "premier_affichage_ms": 386,
+      "chargement_ms": 385,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox",
+      "limite_image_Kio_par_s_par_requete": null,
+      "premier_affichage_ms": 422,
+      "chargement_ms": 454,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    },
+    {
+      "profil": "Firefox avec Élan",
+      "limite_image_Kio_par_s_par_requete": null,
+      "premier_affichage_ms": 388,
+      "chargement_ms": 416,
+      "image_octets_envoyes_serveur": 1383213,
+      "plages_recues_par_le_serveur": [],
+      "image_decodee": true
+    }
+  ]
+}

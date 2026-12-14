@@ -1,0 +1,101 @@
+{
+  "version": "0.5.0",
+  "protocole": "Firefox en profil jetable. Serveur HTTPS local HTTP/1.1. Vingt PNG de 1 383 213 octets avec débit d’image cumulé de 500 000 octets/s par essai. Les images 5 et 6 sont dans la fenêtre. Les autres sont sous la ligne de flottaison. Relevé indépendant des événements load, puis vérification du décodage des vingt images. Des profils de test ont fonctionné simultanément sur la même machine avec des serveurs indépendants.",
+  "mesures": [
+    {
+      "mode": "actif",
+      "images_decodees": 20,
+      "images_segmentees": [
+        5,
+        6
+      ],
+      "pic_requetes": 8,
+      "mises_en_file": 4,
+      "reprises": 0,
+      "visibles_ms": 12488,
+      "charge_ms": 56270,
+      "octets_images": 27771992,
+      "surplus_octets": 107732
+    },
+    {
+      "mode": "temoin",
+      "images_decodees": 20,
+      "images_segmentees": [],
+      "pic_requetes": 6,
+      "mises_en_file": 0,
+      "reprises": 0,
+      "visibles_ms": 17368,
+      "charge_ms": 55934,
+      "octets_images": 27664260,
+      "surplus_octets": 0
+    },
+    {
+      "mode": "temoin",
+      "images_decodees": 20,
+      "images_segmentees": [],
+      "pic_requetes": 6,
+      "mises_en_file": 0,
+      "reprises": 0,
+      "visibles_ms": 16907,
+      "charge_ms": 55618,
+      "octets_images": 27664260,
+      "surplus_octets": 0
+    },
+    {
+      "mode": "actif",
+      "images_decodees": 20,
+      "images_segmentees": [
+        5,
+        6
+      ],
+      "pic_requetes": 8,
+      "mises_en_file": 4,
+      "reprises": 0,
+      "visibles_ms": 12039,
+      "charge_ms": 56000,
+      "octets_images": 27788376,
+      "surplus_octets": 124116
+    },
+    {
+      "mode": "actif",
+      "images_decodees": 20,
+      "images_segmentees": [
+        5,
+        6
+      ],
+      "pic_requetes": 8,
+      "mises_en_file": 4,
+      "reprises": 0,
+      "visibles_ms": 11976,
+      "charge_ms": 55971,
+      "octets_images": 27755608,
+      "surplus_octets": 91348
+    },
+    {
+      "mode": "temoin",
+      "images_decodees": 20,
+      "images_segmentees": [],
+      "pic_requetes": 6,
+      "mises_en_file": 0,
+      "reprises": 0,
+      "visibles_ms": 17185,
+      "charge_ms": 55642,
+      "octets_images": 27664260,
+      "surplus_octets": 0
+    }
+  ],
+  "medianes": {
+    "actif": {
+      "visibles_ms": 12039,
+      "charge_ms": 56000,
+      "octets_images": 27771992,
+      "surplus_octets": 107732
+    },
+    "temoin": {
+      "visibles_ms": 17185,
+      "charge_ms": 55642,
+      "octets_images": 27664260,
+      "surplus_octets": 0
+    }
+  }
+}
