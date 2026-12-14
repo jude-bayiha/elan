@@ -8,6 +8,7 @@
 <main>
 <nav aria-label="Mesures">
 <button id="page" type="button" aria-pressed="true">Cette page</button>
+<button id="render" type="button" aria-pressed="false">Rendu</button>
 <button id="report" type="button" aria-pressed="false">Bilan local</button>
 </nav>
 <section id="current">
@@ -27,6 +28,28 @@
 <div><dt>Images assemblées / replis</dt><dd id="split">—</dd></div>
 </dl>
 </section>
+</section>
+<section id="render-view" hidden>
+<p id="render-state" role="status">En attente d’une mesure.</p>
+<div id="render-results" hidden>
+<div class="time">
+<div><span>Premier affichage</span><b id="render-paint">—</b></div>
+<div title="Affichage du plus grand élément visible signalé par Firefox au moment du relevé. La page peut encore évoluer."><span>LCP provisoire</span><b id="lcp">—</b></div>
+</div>
+<dl>
+<div><dt title="Du premier au dernier octet de la réponse principale.">Transfert HTML</dt><dd id="html-time">—</dd></div>
+<div><dt title="Fin de l’analyse du document, puis fin de l’événement DOMContentLoaded.">HTML analysé / DOM prêt</dt><dd id="dom-time">—</dd></div>
+<div><dt title="Images dont Élan a retardé les plages supplémentaires pour donner la priorité au rendu.">Découpages différés</dt><dd id="deferrals">—</dd></div>
+</dl>
+<table aria-label="Activité des ressources avant le premier affichage">
+<thead><tr><th scope="col">Ressource</th><th scope="col">Total</th>
+<th scope="col" title="Démarrées avant le premier affichage">Avant</th>
+<th scope="col" title="Temps cumulé sans compter deux fois les requêtes simultanées d’une même famille">Durée</th>
+<th scope="col" title="Préchargements demandés par Élan">Anticipé</th></tr></thead>
+<tbody id="families"></tbody>
+</table>
+<p class="definition">Avant le premier affichage, les durées de plusieurs familles peuvent se chevaucher.</p>
+</div>
 </section>
 <section id="history" hidden>
 <p id="report-state" role="status">Lecture du journal…</p>

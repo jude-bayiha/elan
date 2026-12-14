@@ -451,12 +451,22 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                     instrument.write("""
 el("report").click();
 const waitReport = setInterval(() => {
-  if (el("results").hidden) return;
+  if (el("results").hidden || el("render-results").hidden) return;
   clearInterval(waitReport);
+  const height = document.body.getBoundingClientRect().height;
+  el("render").click();
+  const renderHeight = document.body.getBoundingClientRect().height;
+  const table = el("families");
+  const renderOK = !el("render-view").hidden && el("history").hidden && el("current").hidden &&
+    table.rows.length === 6 && table.rows[0].cells[1].textContent === "12" &&
+    table.rows[3].cells[1].textContent !== "0" && el("dom-time").textContent !== "— / —" &&
+    table.getBoundingClientRect().width <= document.querySelector("main").clientWidth;
+  el("page").click();
   fetch(""" + json.dumps(url + "bilan") + """, {method: "POST", body: JSON.stringify({
     active: el("active-time").textContent, control: el("control-time").textContent,
     attempts: el("attempts").textContent, unused: el("unused").textContent,
-    coverage: el("coverage").textContent, budget: el("budget").textContent, height: document.body.getBoundingClientRect().height
+    coverage: el("coverage").textContent, budget: el("budget").textContent, height, renderHeight,
+    renderOK, back: !el("current").hidden && el("render-view").hidden && el("history").hidden
   })});
 }, 50);
 """)
@@ -523,7 +533,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg.op === 'loaded' && sender.url === target) {
     fetch(target+'stats', {method:'POST', body:JSON.stringify({...snapshot(sender.tab.id),conditionVisible})});
     if (""" + json.dumps(mode) + """ === "report") {
-      browser.tabs.create({url:browser.runtime.getURL("popup.html")});
+      browser.tabs.create({url:browser.runtime.getURL("popup.html"), active:false});
     }
   }
 });
@@ -551,7 +561,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert summary["attempts"] == "1 / 1" and summary["unused"] != "—", summary
                 assert "768 Kio" in summary["budget"], summary
                 assert summary["coverage"] == "1 / 1", summary
-                assert summary["height"] <= 600, summary
+                assert summary["renderOK"] and summary["back"], summary
+                assert max(summary["height"], summary["renderHeight"]) <= 600, summary
             # L'écriture native est asynchrone et indépendante de la sonde de la page.
             if mode not in ("direct", "direct-fast", "no-host", "blocked", "paused", "nolog", "early-pause", "mid-pause"):
                 for _ in range(80):

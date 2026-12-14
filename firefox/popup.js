@@ -9,12 +9,48 @@ const topReason = entries => {
   return reason ? reason + " (" + count + ")" : "—";
 };
 
-async function showReport(open) {
-  el("page").setAttribute("aria-pressed", String(!open));
-  el("report").setAttribute("aria-pressed", String(open));
-  el("current").hidden = open;
-  el("history").hidden = !open;
-  if (!open) return;
+const familyNames = {css: "CSS", js: "JavaScript", polices: "Polices", images: "Images",
+  donnees: "Données", autres: "Autres"};
+let lastRender = null;
+function showRender(s) {
+  const r = s.rendu;
+  el("render-results").hidden = !r;
+  el("render-state").textContent = !s.enabled ? "Élan est en pause." :
+    !r ? "En attente du chargement de la page." :
+    (s.control ? "Témoin" : "Actif") + (r.tronque ? " · Relevé partiel" : " · Requêtes de cette page");
+  if (!r) { lastRender = null; return; }
+  if (s.page === lastRender) return;
+  el("render-paint").textContent = time(s.paint);
+  el("lcp").textContent = time(r.lcp_ms);
+  el("html-time").textContent = (r.html_octets ? volume(r.html_octets) + " · " : "") +
+    (s.ttfb && !r.html_ms ? "< 1 ms" : time(r.html_ms));
+  el("dom-time").textContent = time(r.interactif_ms) + " / " + time(r.dom_ms);
+  el("deferrals").textContent = s.control ? "—" : s.renderWaits;
+  const rows = [];
+  for (const [name, label] of Object.entries(familyNames)) {
+    const g = r.familles[name];
+    const row = document.createElement("tr");
+    const title = document.createElement("th");
+    title.scope = "row";
+    title.textContent = label;
+    row.append(title);
+    row.title = volume(g.octets) + " visibles · " + g.inconnues + " tailles nulles ou masquées";
+    for (const value of [g.nombre, s.paint ? g.avant : "—",
+      s.paint ? (g.actif_ms ? time(g.actif_ms) : "0 ms") : "—", s.control ? "—" : g.anticipes]) {
+      row.insertCell().textContent = value;
+    }
+    rows.push(row);
+  }
+  el("families").replaceChildren(...rows);
+  lastRender = s.page;
+}
+
+async function showTab(name) {
+  for (const [id, view] of [["page", "current"], ["render", "render-view"], ["report", "history"]]) {
+    el(id).setAttribute("aria-pressed", String(name === id));
+    el(view).hidden = name !== id;
+  }
+  if (name !== "report") return;
   el("results").hidden = true;
   el("report-state").textContent = "Lecture du journal…";
   const report = await browser.runtime.sendMessage({op: "bilan"}).catch(() => null);
@@ -55,6 +91,7 @@ async function render(op = "snapshot") {
   const [tab] = await browser.tabs.query({active: true, currentWindow: true});
   const ids = ["toggle", "control"].includes(op) ? (await browser.tabs.query({})).map(t => t.id) : [];
   const s = await browser.runtime.sendMessage({op, tab: tab.id, ids});
+  showRender(s);
   el("toggle").textContent = s.enabled ? "Suspendre" : "Réactiver";
   el("toggle").disabled = false;
   el("logging").disabled = !s.connected || !s.enabled;
@@ -90,7 +127,6 @@ function refresh(op) {
 el("toggle").onclick = () => refresh("toggle");
 el("control").onchange = () => refresh("control");
 el("logging").onchange = () => refresh("logging");
-el("page").onclick = () => showReport(false);
-el("report").onclick = () => showReport(true);
+for (const id of ["page", "render", "report"]) el(id).onclick = () => showTab(id);
 refresh();
 setInterval(() => refresh(), 1000);
