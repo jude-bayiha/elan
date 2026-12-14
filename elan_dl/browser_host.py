@@ -44,7 +44,8 @@ def handle(message):
     if op == "journal":
         return journal.record(message["event"])
     if op == "bilan":
-        return journal.summary()
+        return {**journal.summary(), "libelles": {"exclusions": journal.DEPENDENCY_SKIPS,
+                                                 "non_lancees": journal.NOT_SENT}}
     total, tag = message.get("total"), message.get("etag")
     parts = plan(total, tag, message.get("offset", 0), message.get("slots", 2))
     if not parts or op == "plan":

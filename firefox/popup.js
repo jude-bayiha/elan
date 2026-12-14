@@ -44,10 +44,57 @@ function showRender(s) {
   lastRender = s.page;
 }
 
+const views = {page: "current", render: "render-view", choices: "choice-view", report: "history"};
+let snapshot = null, historyReport = null;
+function reasons(id, entries, labels) {
+  const rows = [];
+  for (const [key, count] of Object.entries(entries).sort((a, b) => b[1] - a[1])) {
+    const row = document.createElement("div");
+    const term = document.createElement("dt"), value = document.createElement("dd");
+    term.textContent = labels?.[key] || key.replaceAll("_", " ");
+    value.textContent = count;
+    row.append(term, value);
+    rows.push(row);
+  }
+  el(id).replaceChildren(...rows);
+}
+
+function showChoices() {
+  if (el("choice-view").hidden) return;
+  const key = el("choice-family").value;
+  const all = el("choice-scope").value === "all";
+  const active = historyReport?.modes?.actif;
+  const measured = snapshot?.logged && snapshot.enabled && !snapshot.control;
+  const row = all ? active?.decisions?.[key] : measured && snapshot.decisions?.[key];
+  el("choice-results").hidden = !row;
+  el("choice-state").textContent = all ?
+    (!active ? "Journal indisponible." : !row ? "En attente des mesures de la version 0.8." :
+      active.pages + (active.pages === 1 ? " page en mode actif" : " pages en mode actif")) :
+    (!snapshot?.enabled ? "Élan est en pause." : snapshot.control ? "Mode témoin · Aucun préchargement." :
+      !row ? "En attente du chargement de cette page." : "Décisions du dernier chargement");
+  if (!row) return;
+  const launched = all ? row.lancees : snapshot.rendu.familles[key].anticipes;
+  el("examined").textContent = row.examinees;
+  el("selected").textContent = row.retenues;
+  el("new-selected").textContent = row.nouvelles;
+  el("launched").textContent = launched + " / " + row.proposees;
+  el("new-launched").textContent = row.lancees_nouvelles;
+  const labels = all ? null : historyReport?.libelles;
+  reasons("excluded", row.exclusions, labels?.exclusions);
+  reasons("not-sent", row.non_lancees, labels?.non_lancees);
+  document.querySelector(".reasons").scrollTop = 0;
+}
+
 async function showTab(name) {
-  for (const [id, view] of [["page", "current"], ["render", "render-view"], ["report", "history"]]) {
+  for (const [id, view] of Object.entries(views)) {
     el(id).setAttribute("aria-pressed", String(name === id));
     el(view).hidden = name !== id;
+  }
+  if (name === "choices") {
+    showChoices();
+    historyReport = await browser.runtime.sendMessage({op: "bilan"}).catch(() => null);
+    showChoices();
+    return;
   }
   if (name !== "report") return;
   el("results").hidden = true;
@@ -90,6 +137,9 @@ async function render(op = "snapshot") {
   const [tab] = await browser.tabs.query({active: true, currentWindow: true});
   const ids = ["toggle", "control"].includes(op) ? (await browser.tabs.query({})).map(t => t.id) : [];
   const s = await browser.runtime.sendMessage({op, tab: tab.id, ids});
+  const changed = snapshot?.page !== s.page || snapshot?.logged !== s.logged;
+  snapshot = s;
+  if (changed && el("choice-scope").value === "current") showChoices();
   showRender(s);
   el("toggle").textContent = s.enabled ? "Suspendre" : "Réactiver";
   el("toggle").disabled = false;
@@ -126,6 +176,7 @@ function refresh(op) {
 el("toggle").onclick = () => refresh("toggle");
 el("control").onchange = () => refresh("control");
 el("logging").onchange = () => refresh("logging");
-for (const id of ["page", "render", "report"]) el(id).onclick = () => showTab(id);
+for (const id of Object.keys(views)) el(id).onclick = () => showTab(id);
+el("choice-family").onchange = el("choice-scope").onchange = showChoices;
 refresh();
 setInterval(() => refresh(), 1000);

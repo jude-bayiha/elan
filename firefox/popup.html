@@ -7,8 +7,9 @@
 <button id="toggle" type="button" disabled>Connexion…</button></header>
 <main>
 <nav aria-label="Mesures">
-<button id="page" type="button" aria-pressed="true">Cette page</button>
+<button id="page" type="button" aria-pressed="true">Page</button>
 <button id="render" type="button" aria-pressed="false">Rendu</button>
+<button id="choices" type="button" aria-pressed="false">Décisions</button>
 <button id="report" type="button" aria-pressed="false">Bilan local</button>
 </nav>
 <section id="current">
@@ -49,6 +50,33 @@
 <tbody id="families"></tbody>
 </table>
 <p class="definition">Avant le premier affichage, les durées de plusieurs familles peuvent se chevaucher.</p>
+</div>
+</section>
+<section id="choice-view" hidden>
+<div class="filters">
+<select id="choice-family" aria-label="Type de ressource">
+<option value="js">JavaScript</option><option value="css">Styles CSS</option><option value="polices">Polices</option>
+</select>
+<select id="choice-scope" aria-label="Source des mesures">
+<option value="current">Cette page</option><option value="all">Journal local</option>
+</select>
+</div>
+<p id="choice-state" role="status"></p>
+<div id="choice-results" hidden>
+<div class="time">
+<div><span>Requêtes examinées</span><b id="examined">—</b></div>
+<div title="Fichiers retenus pour une prochaine visite de la même page."><span>Fichiers retenus</span><b id="selected">—</b></div>
+</div>
+<dl>
+<div><dt>Retenus grâce à la 0.8</dt><dd id="new-selected">—</dd></div>
+<div title="Demandes envoyées à Firefox parmi les fichiers retenus au passage précédent."><dt>Préchargements lancés / prévus</dt><dd id="launched">—</dd></div>
+<div><dt>Dont lancés grâce à la 0.8</dt><dd id="new-launched">—</dd></div>
+</dl>
+<div class="reasons" tabindex="0" role="region" aria-label="Détail des décisions">
+<h2>Motifs d’exclusion</h2><dl id="excluded"></dl>
+<h2>Préchargements non lancés</h2><dl id="not-sent"></dl>
+</div>
+<p class="definition">Les choix faits sur cette page servent à la prochaine visite. Les préchargements lancés viennent de la visite précédente.</p>
 </div>
 </section>
 <section id="history" hidden>

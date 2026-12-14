@@ -15,7 +15,7 @@ footer{border-top:1px solid var(--rule);padding-top:10px}
 .home footer{font-size:14px;line-height:1.6;margin-top:26px;padding-top:18px}
 kbd{font:600 14px system-ui;border:1px solid var(--rule);border-bottom-width:2px;padding:1px 6px;border-radius:5px}
 nav{display:flex;margin-top:13px;border-radius:10px;padding:3px;gap:3px;background:var(--panel)}
-nav button{flex:1;margin:0;color:var(--muted);padding:6px}
+nav button{flex:1;margin:0;color:var(--muted);padding:6px 3px;white-space:nowrap}
 nav button[aria-pressed=true]{background:var(--accent);color:light-dark(white,#142322)}
 .options,label{display:flex;align-items:center}.options{justify-content:space-between}
 label{cursor:pointer;gap:6px;font-weight:600;font-size:13px;color:var(--accent)}
@@ -29,3 +29,11 @@ input{margin:0;accent-color:var(--accent)}#saved{margin:6px 0;font-weight:550}
 #render-view thead{color:var(--accent)}
 .definition{font-size:12px;color:var(--muted);margin:6px 0 10px}
 #history dd{max-width:52%;text-align:right;font-size:12px}dd span{color:inherit}
+.filters{display:flex;gap:8px;margin:12px 0 8px}
+.filters select{flex:1;min-width:0;border:1px solid var(--rule);color:inherit;background:transparent;border-radius:8px;padding:6px 8px;font:600 13px system-ui}
+#choice-state{font-size:12px;color:var(--muted);margin:6px 0}
+#choice-view .time{padding:7px 0}
+.reasons{max-height:130px;overflow:auto;scrollbar-width:thin;border-block:1px solid var(--rule);padding:6px 0}
+.reasons h2{font:600 12px system-ui;color:var(--accent);margin:0}
+.reasons dl{font-size:12px;margin:1px 6px 5px 0}
+.reasons dl:empty::before{content:"Aucun";color:var(--muted)}

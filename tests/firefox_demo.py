@@ -483,7 +483,7 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                 with (extension / "popup.js").open("a") as instrument:
                     instrument.write("""
 el("report").click();
-const waitReport = setInterval(() => {
+const waitReport = setInterval(async () => {
   if (el("results").hidden || el("render-results").hidden) return;
   clearInterval(waitReport);
   const height = document.body.getBoundingClientRect().height;
@@ -494,12 +494,26 @@ const waitReport = setInterval(() => {
     table.rows.length === 6 && table.rows[0].cells[1].textContent === "12" &&
     table.rows[3].cells[1].textContent !== "0" && el("dom-time").textContent !== "— / —" &&
     table.getBoundingClientRect().width <= document.querySelector("main").clientWidth;
+  el("choice-family").value = "css";
+  await showTab("choices");
+  const choiceHeight = document.body.getBoundingClientRect().height;
+  const currentOK = !el("choice-view").hidden && el("render-view").hidden &&
+    el("examined").textContent === "12" && el("selected").textContent === "0" &&
+    el("excluded").textContent.includes("déjà découverte tôt");
+  el("choice-scope").value = "all";
+  el("choice-scope").dispatchEvent(new Event("change"));
+  const journalOK = el("examined").textContent === "12" && el("excluded").textContent.includes("déjà découverte tôt");
+  el("choice-family").value = "polices";
+  el("choice-family").dispatchEvent(new Event("change"));
+  const choicesOK = currentOK && journalOK && el("examined").textContent === "0" &&
+    el("excluded").children.length === 0 && document.querySelector("nav").scrollWidth <= document.querySelector("nav").clientWidth;
   el("page").click();
   fetch(""" + json.dumps(url + "bilan") + """, {method: "POST", body: JSON.stringify({
     active: el("active-time").textContent, control: el("control-time").textContent,
     attempts: el("attempts").textContent, unused: el("unused").textContent,
     coverage: el("coverage").textContent, budget: el("budget").textContent, height, renderHeight,
-    renderOK, back: !el("current").hidden && el("render-view").hidden && el("history").hidden
+    renderOK, choicesOK, choiceHeight, back: !el("current").hidden && el("render-view").hidden &&
+      el("history").hidden && el("choice-view").hidden
   })});
 }, 50);
 """)
@@ -595,8 +609,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert summary["attempts"] == "1 / 1" and summary["unused"] != "—", summary
                 assert "768 Kio" in summary["budget"], summary
                 assert summary["coverage"] == "1 / 1", summary
-                assert summary["renderOK"] and summary["back"], summary
-                assert max(summary["height"], summary["renderHeight"]) <= 600, summary
+                assert summary["renderOK"] and summary["choicesOK"] and summary["back"], summary
+                assert max(summary["height"], summary["renderHeight"], summary["choiceHeight"]) <= 600, summary
             # L'écriture native est asynchrone et indépendante de la sonde de la page.
             if mode not in ("direct", "direct-fast", "no-host", "blocked", "paused", "nolog", "early-pause", "mid-pause"):
                 for _ in range(80):
