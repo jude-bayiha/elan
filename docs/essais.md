@@ -39,9 +39,35 @@ cp tests/frameworks/* "$atelier/"
 ELAN_FRAMEWORKS="$atelier/dist" python3 -m tests.firefox_demo --https --zip cdn-render-react cdn-render-svelte
 ```
 
-Le profil Firefox jetable ne contacte que les serveurs locaux. React doit rendre interactif le bouton livré dans le HTML sans le remplacer. Svelte doit le créer dans un conteneur vide. À chaque visite, un clic après le relevé initial change le chemin, importe un second module et demande des données. Le bouton doit afficher « Vue 2 » sans rechargement du document.
+Le profil Firefox jetable ne contacte que les serveurs locaux. React doit rendre interactif le bouton livré dans le HTML sans le remplacer. Svelte doit le créer dans un conteneur vide. L’application de test déclenche un premier clic à la fin de l’hydratation ou du montage. Son gestionnaire relève le temps depuis le début de la navigation. Il mesure une réponse effective à cet instant. Il ne recherche pas la toute première milliseconde où l’application aurait pu répondre. Cette sonde est absente de l’extension.
 
-Les tests vérifient que le CSS tardif est préchargé au deuxième passage et que chaque module et appel de données est demandé une seule fois par visite. Le journal doit écarter le module d’entrée du préchargement et distinguer les deux chargements complets de la page de préparation. Les changements de vue internes ne produisent aucune ligne de page supplémentaire. Ces vérifications portent sur le fonctionnement des deux exemples. Elles ne mesurent ni le temps d’hydratation ni la rapidité de navigation interne.
+Après le relevé initial, un deuxième clic change le chemin, importe un module et demande des données. Le serveur attend respectivement 80 et 340 ms avant de répondre. Le test vérifie toutes les 20 ms que le bouton affiche « Vue 2 ». Élan doit produire une ligne `vue` rattachée à chaque document, identifier l’import et l’appel de données, et éviter de confondre « Chargement » avec l’interface stabilisée. Chaque fichier n’est demandé qu’une fois par visite.
+
+### Mesures de la 0.9
+
+Chaque commande alterne l’ordre des modes sur trois paires de profils neufs. Chacun effectue deux visites du même chemin. Exécuter les commandes successivement sur une machine au repos.
+
+```bash
+ELAN_FRAMEWORKS="$atelier/dist" python3 -m tests.mesure_rendu --application react
+ELAN_FRAMEWORKS="$atelier/dist" python3 -m tests.mesure_rendu --application svelte
+```
+
+Le serveur local retarde volontairement de 550 ms la découverte de la feuille CSS et du module public versionné. L’origine externe partage 500 000 octets/s entre les réponses. Les chiffres ci-dessous sont les médianes en millisecondes avec Firefox 162.0. Les colonnes de la deuxième visite regroupent trois observations par mode.
+
+| Application | Mode | Bouton, visite 1 | Affichage, visite 2 | Bouton, visite 2 | Clic vers « Vue 2 », visite 2 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [React 19](../mesures/react-09.json) | Témoin | 1 342 | 87 | 1 210 | 577 |
+| React 19 | Actif | 1 326 | 63 | 656 | 532 |
+| [Svelte 5](../mesures/svelte-09.json) | Témoin | 869 | 696 | 864 | 574 |
+| Svelte 5 | Actif | 903 | 699 | 686 | 514 |
+
+Sur la deuxième visite, les deux modes transfèrent le même volume de corps de réponses externes, soit 203 419 octets pour React et 48 765 pour Svelte. Élan a pu demander le module et le CSS plus tôt. Sur Svelte le premier affichage varie de 3 ms et la première visite prend 34 ms de plus en mode actif. Les trois paires ne suffisent pas pour conclure sur ces écarts ni sur les petites différences de durée de transition. Le scénario ne simule ni les pertes Wi-Fi ni le débit des sites réels.
+
+Les scénarios suivants fonctionnent sans Node.js. Ils contrôlent aussi le panneau **Vues**, le mode témoin, le refus d’anticiper un module accompagné d’autres imports, le remplacement rapide d’une vue et l’attente d’une plage d’image pendant un appel de données.
+
+```bash
+python3 -m tests.firefox_demo --https --zip cdn-render-app cdn-render-app-control cdn-render-graph cdn-render-rapid priority-view
+```
 
 ## Rendu du document et des dépendances
 
