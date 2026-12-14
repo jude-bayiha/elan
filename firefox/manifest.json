@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "name": "Élan",
+  "version": "0.6.0",
+  "description": "Donne la priorité aux images visibles et adapte les transferts parallèles entre les onglets.",
+  "browser_specific_settings": {
+    "gecko": {"id": "navigation@elan.local", "strict_min_version": "128.0"}
+  },
+  "permissions": ["webRequest", "webRequestBlocking", "nativeMessaging", "http://*/*", "https://*/*"],
+  "incognito": "not_allowed",
+  "browser_action": {
+    "default_title": "Élan · Mesures de navigation", "default_area": "navbar",
+    "default_icon": "icon.svg", "default_popup": "popup.html"
+  },
+  "icons": {"48": "icon.svg", "96": "icon.svg"},
+  "background": {"scripts": ["policy.js", "scheduler.js", "background.js"]},
+  "content_scripts": [{
+    "matches": ["http://*/*","https://*/*"],
+    "run_at": "document_start", "js": ["policy.js", "page.js"]
+  }]
+}

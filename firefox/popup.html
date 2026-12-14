@@ -1,0 +1,58 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Élan · Mesures de la page</title>
+<link rel="stylesheet" href="style.css">
+<script src="popup.js" defer></script></head>
+<body class="popup">
+<header><img src="icon.svg" alt="" width="32" height="32"><strong>Élan</strong><span id="version"></span>
+<button id="toggle" type="button" disabled>Connexion…</button></header>
+<main>
+<nav aria-label="Mesures">
+<button id="page" type="button" aria-pressed="true">Cette page</button>
+<button id="report" type="button" aria-pressed="false">Bilan local</button>
+</nav>
+<section id="current">
+<p id="state" role="status">Vérification du moteur…</p>
+<section id="metrics">
+<div class="time"><div><span>Premier affichage</span><b id="paint">—</b></div>
+<div><span>Page chargée</span><b id="load">—</b></div></div>
+<dl>
+<div><dt>Premier octet de la page</dt><dd id="ttfb">—</dd></div>
+<div><dt title="Dernier événement de chargement mesuré pour les images à l’écran lors du relevé.">Images visibles chargées</dt><dd id="visible-time">—</dd></div>
+<div><dt title="Le navigateur peut masquer la taille des ressources externes. Les plages supplémentaires ne sont pas incluses.">Ressources · volume visible</dt><dd><span id="total">—</span> · <span id="bytes">—</span></dd></div>
+<div><dt>Requêtes d’images externes</dt><dd id="external">—</dd></div>
+<div><dt>Préconnexions demandées</dt><dd id="connections">—</dd></div>
+<div><dt title="Ressources retrouvées sur la page parmi les préchargements demandés. Firefox décide de leur réutilisation.">Préchargements retrouvés</dt><dd id="preloads">—</dd></div>
+<div><dt title="Images dont Élan découpe le transfert et images attendant un créneau. Firefox poursuit tous les chargements.">En cours / en file</dt><dd id="queue">—</dd></div>
+<div><dt>Images prioritaires · plages</dt><dd><span id="priority">—</span> · <span id="extra">—</span></dd></div>
+<div><dt>Images assemblées / replis</dt><dd id="split">—</dd></div>
+</dl>
+</section>
+</section>
+<section id="history" hidden>
+<p id="report-state" role="status">Lecture du journal…</p>
+<div id="results" hidden>
+<div class="time"><div><span id="active-sample">Actif</span><b id="active-time">—</b></div>
+<div><span id="control-sample">Témoin</span><b id="control-time">—</b></div></div>
+<dl>
+<div><dt title="Chargement médian des images visibles, mode actif puis mode témoin.">Images visibles · actif / témoin</dt><dd id="visible-history">—</dd></div>
+<div><dt title="Images admises après attente, sur les images mises en file. Les autres ont continué normalement.">Reprises / mises en file</dt><dd id="resumed">—</dd></div>
+<div><dt>Préconnexions · fichiers retrouvés</dt><dd><span id="hints">—</span> · <span id="matches">—</span></dd></div>
+<div><dt title="Fichiers écartés par le budget de préchargement. Le second nombre indique combien auraient tenu à 768 Kio, sans les télécharger.">Hors budget de 384 Kio</dt><dd id="budget">—</dd></div>
+<div><dt title="Requêtes d’images compatibles avant la sélection par l’ordonnanceur, en mode actif.">Admissibles / examinées</dt><dd id="coverage">—</dd></div>
+<div><dt>Images assemblées / essais</dt><dd id="attempts">—</dd></div>
+<div><dt title="Assemblages suivis d’une pause de cinq minutes pour le site et le serveur concernés.">Pauses automatiques</dt><dd id="pauses">—</dd></div>
+<div><dt>Plages lues / inutilisées</dt><dd><span id="read">—</span> / <span id="unused">—</span></dd></div>
+<div><dt>Principal motif de repli</dt><dd id="reason">—</dd></div>
+<div><dt>Images écartées surtout pour</dt><dd id="skip">—</dd></div>
+</dl>
+</div>
+</section>
+<footer>
+<div class="options">
+<label><input type="checkbox" id="logging" disabled> Journal local</label>
+<label><input type="checkbox" id="control" disabled> Mode témoin</label>
+</div>
+<p id="saved" role="status"></p>
+<p>Le mode témoin mesure sans accélérer. Recharge les onglets après modification.</p>
+</footer>
+</main></body></html>
