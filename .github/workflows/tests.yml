@@ -1,0 +1,27 @@
+name: Tests Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le projet
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer les dépendances de test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y python3-requests python3-gi gir1.2-adw-1 gjs xvfb xauth dbus-daemon
+      - name: Tester le moteur, la fenêtre GTK et les règles Firefox
+        run: |
+          export PATH="/usr/bin:$PATH"
+          dbus-run-session -- xvfb-run -a python3 -m unittest discover -v
