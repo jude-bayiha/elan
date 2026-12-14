@@ -10,13 +10,20 @@ const answers = new Map(), pending = new Map(), tabs = new Map();
 const starts = new Map();
 const cooldown = new Map();
 const blocked = key => (cooldown.get(key) || 0) > Date.now();
-const scheduler = new ImageScheduler({blocked});
 const critical = new Map();
+const scheduler = new ImageScheduler({blocked, documentBusy() {
+  const now = performance.now();
+  for (const item of critical.values()) {
+    if (item.html && !item.stats.hidden && now < item.until) return true;
+  }
+  return false;
+}});
 const waiting = [];
 const preloadBudget = 384 * 1024;
 let starting = true;
 const http = ["https://*/*", "http://*/*"];
-const scope = {urls: http, types: ["image", "stylesheet"]};
+const dependencies = {urls: http, types: ["stylesheet", "font", "script"]};
+const scope = {urls: http, types: ["image", ...dependencies.types]};
 
 function ask(message) {
   return new Promise(resolve => {
@@ -56,12 +63,12 @@ const ready = ask({op: "ping"}).then(ok => {
 
 function fresh(observed = false) {
   return {page: crypto.randomUUID().replaceAll("-", ""), exclusions: {}, logged: false, observed,
-    queued: 0, resumed: 0, prioritized: 0, served: 0, critical: 0, hidden: false, saveData: false,
+    queued: 0, resumed: 0, renderWaits: 0, prioritized: 0, served: 0, critical: 0, hidden: false, saveData: false,
     icons: 0, examined: 0, eligible: 0, added: 0, secondary: {}, external: 0, connections: 0, reused: 0, slowdowns: 0,
     split: 0, extra: 0, bytes: 0, fallback: 0, preloads: 0, total: 0, load: 0, paint: 0};
 }
 function state(id) {
-  if (!tabs.has(id)) tabs.set(id, {stats: fresh(), key: "", learned: [], candidates: [],
+  if (!tabs.has(id)) tabs.set(id, {stats: fresh(), key: "", learned: [], candidates: [], fonts: new Set(),
     site: "", origins: [], expires: 0});
   return tabs.get(id);
 }
@@ -69,6 +76,7 @@ function forgetHints(tab) {
   clearTimeout(tab.expiry);
   tab.origins = [];
   tab.learned = [];
+  tab.fonts.clear();
   tab.candidates = [];
   tab.site = tab.key = "";
   tab.expires = 0;
@@ -104,6 +112,8 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = state(d.tabId);
   tab.layoutTimer = null;
   tab.stats = fresh(true);
+  if (!control) critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
+    html: true, until: performance.now() + 1800});
   tab.candidates = [];
   // Ne pas retenir les adresses d'une page interrompue ou jamais terminée.
   clearTimeout(tab.expiry);
@@ -122,7 +132,10 @@ function startPage(id, url, msg) {
     tab.stats.saveData = msg.saveData;
     const key = url.search ? "" : url.origin + url.pathname;
     const sameSite = tab.site === url.origin && Date.now() < tab.expires;
-    if (!sameSite || !key || tab.key !== key) tab.learned = [];
+    if (!sameSite || !key || tab.key !== key) {
+      tab.learned = [];
+      tab.fonts.clear();
+    }
     if (!sameSite) tab.origins = [];
     tab.key = key;
     tab.site = url.origin;
@@ -148,13 +161,13 @@ function skip(stats, reason) {
   if (stats && !stats.logged) stats.exclusions[reason] = (stats.exclusions[reason] || 0) + 1;
 }
 
-// Les feuilles de style et les polices ne sont jamais filtrées ni retardées.
-const renderScope = {urls: http, types: ["stylesheet", "font"]};
+// Le HTML, les scripts, le CSS et les polices continuent sans filtre de contenu.
+const renderScope = {urls: http, types: ["main_frame", ...dependencies.types]};
 function finishCritical(d) {
   const item = critical.get(d.requestId);
   if (!item) return;
   critical.delete(d.requestId);
-  item.stats.critical--;
+  if (!item.html) item.stats.critical--;
   scheduler.wake();
 }
 browser.webRequest.onBeforeRequest.addListener(d => {
@@ -163,7 +176,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
       critical.has(d.requestId)) return;
   stats.critical++;
   critical.set(d.requestId, {stats, tabId: d.tabId});
-}, renderScope);
+}, dependencies);
 browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
@@ -234,7 +247,7 @@ browser.webRequest.onCompleted.addListener(d => forget(d, d.fromCache ? "cache" 
 browser.webRequest.onErrorOccurred.addListener(d => forget(d, "reseau"), scope);
 browser.webRequest.onBeforeRedirect.addListener(d => forget(d, "redirection"), scope);
 
-browser.webRequest.onHeadersReceived.addListener(d => {
+function inspectResponse(d) {
   const original = pending.get(d.requestId);
   pending.delete(d.requestId);
   const tab = tabs.get(d.tabId);
@@ -255,14 +268,18 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   const mime = (h["content-type"] || "").split(";")[0].trim().toLowerCase();
   const image = d.type === "image" && /^image\/(jpeg|png|webp|avif|gif)$/.test(mime);
   const css = d.type === "stylesheet" && mime === "text/css";
+  const script = d.type === "script" && /^(text|application)\/(java|ecma)script$/.test(mime);
+  const font = d.type === "font" && /^font\/(woff2?|ttf|otf)$/.test(mime);
   const total = Number(h["content-length"]);
   const external = original.external;
+  if ((script || font) && (!external || !explicit || original.refresh ||
+      ElanPolicy.sharing(h) || total > preloadBudget || h["content-range"])) return;
   const sharing = external && ElanPolicy.sharing(h);
   const share = !sharing;
-  if (!original.refresh && (css || image) && Number.isSafeInteger(total) && total > 0 && !tab.stats.logged && tab.candidates.length < 64) {
+  if (!original.refresh && (css || image || font || script) && Number.isSafeInteger(total) && total > 0 && !tab.stats.logged && tab.candidates.length < 64) {
     // Sans partage explicite, seule l'origine d'une ressource publique déjà
     // affichée pourra être préconnectée. Aucune seconde requête HTTP.
-    tab.candidates.push({url: d.url, external, share, explicit, total, as: css ? "style" : "image"});
+    tab.candidates.push({url: d.url, external, share, explicit, total, as: css ? "style" : font ? "font" : script ? "script" : "image"});
   }
   if (!image) return skip(stats, "format");
   const reasons = ElanPolicy.segmentation(total, h);
@@ -281,7 +298,10 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   const key = original.site + " " + new URL(d.url).origin;
   if (blocked(key)) return skip(stats, "attente");
   accelerate(d, stats, total, h.etag, external, key, mime, added, varies ? original.accept : "");
-}, scope, ["blocking", "responseHeaders"]);
+}
+browser.webRequest.onHeadersReceived.addListener(inspectResponse, dependencies, ["responseHeaders"]);
+browser.webRequest.onHeadersReceived.addListener(d => inspectResponse(d), {urls: http, types: ["image"]},
+  ["blocking", "responseHeaders"]);
 
 // Le flux original continue de s’afficher. On ne complète sa fin que si toutes les
 // plages sont déjà arrivées, vérifiées et de la même version. Sinon Firefox poursuit.
@@ -332,7 +352,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
     scheduler.remove(job, slow);
     if (issue !== "assemble" && issue !== "rapide") stats.fallback++;
     if (!control) record({type: "image", page: stats.page, issue,
-      nouvelle_admission: Number(added), file_ms: job.wait || 0, prioritaire: Number(!!job.priority),
+      attente_rendu: Number(!!job.renderWait), nouvelle_admission: Number(added), file_ms: job.wait || 0, prioritaire: Number(!!job.priority),
       externe: Number(external), temporisation: Number(slow), sonde_octets: offset,
       duree_ms: Math.round(duration), requetes: requests,
       octets_attendus: total, octets_initiaux: cursor - inserted,
@@ -459,7 +479,9 @@ function learn(tab, visible) {
   let budget = preloadBudget;
   // Donner la priorité aux ressources découvertes tardivement par le navigateur.
   const byURL = new Map(tab.candidates.map(item => [item.url, item]));
-  const ordered = [...appeared.values()].sort((a, b) => Number(b.as === "style") - Number(a.as === "style"));
+  const rank = {style: 0, font: 1, script: 2, image: 3};
+  const selected = new Set(), fonts = new Set();
+  const ordered = [...appeared.values()].sort((a, b) => rank[a.as] - rank[b.as]);
   for (const node of ordered) {
     const item = byURL.get(node.url);
     if (!item || node.as !== item.as) continue;
@@ -470,13 +492,22 @@ function learn(tab, visible) {
     if (!tab.key || !node.late || files.size === 3 || !item.share ||
         (item.external && !node.anonymous) ||
         (item.url.includes("?") && !(item.external && node.anonymous && item.explicit))) continue;
+    // Firefox sait réutiliser une police en mémoire sans requête HTTP.
+    // Une seconde visite doit confirmer qu'elle a vraiment été redemandée.
+    if (item.as === "font") {
+      if (fonts.size < 4) fonts.add(item.url);
+      if (!tab.fonts.has(item.url)) continue;
+    }
+    if (["script", "font"].includes(item.as) && selected.has(item.as)) continue;
     if (item.total > budget) {
       oversized.push(item.total);
       continue;
     }
     files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous});
+    selected.add(item.as);
     budget -= item.total;
   }
+  tab.fonts = fonts;
   tab.origins = [...origins.values()];
   tab.learned = [...files.values()];
   tab.expires = Date.now() + 600000;
@@ -544,15 +575,15 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   const tab = tabs.get(sender.tab.id);
   if (!tab?.stats.observed) return;
   if (msg.op === "loaded" && !tab.stats.logged && tab.stats.page === msg.page) {
-    const {paint, load, total, preloads, bytes, ttfb, unknown} = msg;
+    const {paint, load, total, preloads, bytes, ttfb, unknown, rendu} = msg;
     tab.stats.logged = true;
-    Object.assign(tab.stats, {paint, load, total, preloads, bytes, ttfb, visibleMs: msg.visibleMs,
+    Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});
     const budget = {octets_retenus: 0, hors_budget: 0, octets_hors_budget: 0, supplement_768: 0};
     if (!control && !msg.hidden) Object.assign(budget, learn(tab, msg.visible));
     else forgetHints(tab);
     record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
-      mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
+      rendu, attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
       prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,
       ttfb_ms: ttfb, fcp_ms: paint, charge_ms: load, ressources: total,
       octets_visibles: bytes, tailles_nulles: unknown, prechargements: preloads,
