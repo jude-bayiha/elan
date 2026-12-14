@@ -29,7 +29,7 @@ def app_data(mode):
         queueMicrotask(window.probeReady);
         order.push("app");''' + b" " * 96000
     if not os.environ.get("ELAN_FRAMEWORKS"):
-        raise RuntimeError("Compiler les applications de test et définir ELAN_FRAMEWORKS comme dans docs/essais.md.")
+        raise RuntimeError("Build the test apps and set ELAN_FRAMEWORKS as described in docs/benchmarks.md.")
     return (Path(os.environ["ELAN_FRAMEWORKS"]) / (mode.split("-")[-1] + ".js")).read_bytes()
 
 
