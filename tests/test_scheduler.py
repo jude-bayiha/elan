@@ -40,6 +40,26 @@ function step(ms) { now += ms; queue.run(); }
         result = subprocess.run(["gjs", "-c", script + fixture + body], text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_view_defers_new_ranges_only_and_counts_each_once(self):
+        self.check("""
+const view={waits:0};
+const running=add(1);
+step(50);
+check(running.slots===1);
+queue.busyView=()=>view;
+const next=add(2);
+step(60); step(160);
+check(running.slots===1 && !next.slots && next.viewWait && view.waits===1);
+queue.busyView=()=>null;
+step(20);
+check(next.slots===1 && next.stats.resumed===1 && next.stats.renderWaits===1);
+running.cancel(); next.cancel();
+queue.busyView=()=>view;
+const slow=add(3);
+step(100); step(355);
+check(slow.slots===1 && slow.wait===455 && view.waits===2);
+""")
+
     def test_document_busy_and_timeout(self):
         self.check("""
 queue.documentBusy = () => true;

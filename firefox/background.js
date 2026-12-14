@@ -11,7 +11,17 @@ const starts = new Map();
 const cooldown = new Map();
 const blocked = key => (cooldown.get(key) || 0) > Date.now();
 const critical = new Map();
-const scheduler = new ImageScheduler({blocked, documentBusy() {
+const scheduler = new ImageScheduler({blocked, busyView() {
+  // Ne différer que les nouvelles plages. L'original et les plages déjà
+  // lancées poursuivent leur progression, même lors de transitions répétées.
+  const now = performance.now();
+  for (const tab of tabs.values()) {
+    if (!tab.view) continue;
+    const age = now - tab.view.since;
+    if (age < 900 && (age < 100 || inFlight(tab))) return tab.view;
+  }
+  return null;
+}, documentBusy() {
   const now = performance.now();
   for (const item of critical.values()) {
     if (item.html && !item.stats.hidden && now < item.until) return true;

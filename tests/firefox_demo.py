@@ -41,7 +41,7 @@ def png(width=720, height=640):
 DATA = png()
 LATE = ("cdn-late", "cdn-late-query", "cdn-control", "cdn-connect", "cdn-budget")
 REVALIDATE = ("cdn-refresh", "cdn-unchanged")
-PRIORITY = ("priority-html", "priority-script")
+PRIORITY = ("priority-html", "priority-script", "priority-view")
 REPEAT = ("repeat", "cdn-shared", "gallery-tabs", *LATE, *REVALIDATE, *rendu.MODES)
 PAGE = ("""<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>Mesure Élan</title>"""
         + "".join(f'<link rel="stylesheet" href="/style{i}.css">' for i in range(12)) +
@@ -173,6 +173,14 @@ class Handler(BaseHTTPRequestHandler):
                 data = PAGE[:PAGE.index(b"<link")] + PAGE[PAGE.index(b"<body>"):]
                 if scenario == "priority-script":
                     data = data.replace(b"<body>", b'<body><script defer src="/priority.js"></script>')
+                if scenario == "priority-view":
+                    data = data.replace(b' src="/image.png"', b"").replace(b"const image=document.images[0];", b"""
+ history.pushState(null, "", "/interne");
+ const title = document.querySelector("h1");
+ title.textContent = "En cours";
+ fetch("/priority.js").then(r=>r.text()).then(()=>{title.textContent="Suite";});
+ const image=document.images[0];
+ image.src="/image.png";""")
                 data += b" " * 4096
             if scenario.startswith("gallery"):
                 data = gallery_page(self.server.count, self.server.visible)
@@ -282,7 +290,8 @@ setTimeout(() => { const l = document.createElement('link'); l.rel='stylesheet';
         if content_range:
             self.send_header("Content-Range", content_range)
         self.end_headers()
-        if (scenario, self.path) in (("priority-html", "/"), ("priority-script", "/priority.js")):
+        if (scenario, self.path) in (("priority-html", "/"), ("priority-script", "/priority.js"),
+                                     ("priority-view", "/priority.js")):
             # L'image doit progresser pendant que le document ou le script reste en vol.
             if scenario == "priority-html":
                 self.wfile.write(data[:-1])
@@ -665,6 +674,16 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     check = rendu.verify(mode, server.results, pages, cdn, [e for e in events if e["type"] == "vue"])
                     return {"mode": mode, **server.results[-1], "visits": server.results,
                             "journal": events, "render_test": check}
+                if mode == "priority-view":
+                    views = [e for e in events if e["type"] == "vue"]
+                    images = [e for e in events if e["type"] == "image"]
+                    assert server.released.is_set() and not server.early_range
+                    assert len(images) == 1 and images[0]["attente_vue"] == 1 and images[0]["issue"] == "assemble", images
+                    assert len(views) == 1 and views[0]["donnees"] == views[0]["attentes_images"] == 1, views
+                    assert views[0]["issue"] == "stable" and views[0]["stable_ms"] >= 300, views
+                    assert not page["images_examinees"] and not page["rendu"]["familles"]["donnees"]["nombre"]
+                    assert len(server.ranges) == 1
+                    return {"mode": mode, **server.results[-1], "journal": events, "ranges": server.ranges}
                 if mode in PRIORITY:
                     assert page["attentes_rendu"] == page["reprises"] == 1, page
                     assert server.released.is_set() and not server.early_range
@@ -786,7 +805,7 @@ def main():
             assert len(result["ranges"]) == 2 and result["stats"][0]["split"] == 1, result
         elif mode == "repeat":
             assert result["preloads"] > 0, result
-        elif mode in ("fast", "shared", "startup", "early-pause", "mid-pause"):
+        elif mode in ("fast", "shared", "startup", "early-pause", "mid-pause", "priority-view"):
             continue
         elif mode in ("direct", "direct-fast", "private", "cookies", "cookies-signed", "medium-fast", "no-host", "paused", "control", "shared-control"):
             assert not result["ranges"], result

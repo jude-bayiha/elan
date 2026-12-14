@@ -3,10 +3,11 @@
 // L'ordonnanceur réserve uniquement les plages supplémentaires. La réponse
 // initiale avance même quand le candidat n'a pas encore de place.
 class ImageScheduler {
-  constructor({blocked, documentBusy = () => false, now = () => performance.now(),
+  constructor({blocked, documentBusy = () => false, busyView = () => null, now = () => performance.now(),
                delay = (fn, ms) => setTimeout(fn, ms), clear = id => clearTimeout(id)}) {
     this.blocked = blocked;
     this.documentBusy = documentBusy;
+    this.busyView = busyView;
     this.now = now;
     this.delay = delay;
     this.clear = clear;
@@ -90,13 +91,18 @@ class ImageScheduler {
     // Laisser le document principal et ses dépendances avancer. Une requête
     // longue ne peut pas bloquer indéfiniment les plages d'un autre onglet.
     const documentBusy = this.documentBusy();
+    const view = this.busyView();
     const delayFor = j => {
       const normal = j.stats.hidden ? 700 : j.rank === 0 ? 400 : 0;
-      if (!documentBusy && !j.stats.critical) return normal;
+      if (!view && !documentBusy && !j.stats.critical) return normal;
       const age = now - j.readyAt;
       if (!j.renderWait && normal <= age && age < 450) {
         j.renderWait = true;
         j.stats.renderWaits = (j.stats.renderWaits || 0) + 1;
+        if (view && !documentBusy && !j.stats.critical) {
+          j.viewWait = true;
+          view.waits++;
+        }
       }
       return Math.max(normal, 450);
     };
