@@ -25,6 +25,46 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 
 class JournalTest(unittest.TestCase):
+    def test_preload_decisions_conserve_requests_and_filter_sensitive_keys(self):
+        groups = {key: dict.fromkeys(journal.FAMILY, 0) for key in journal.FAMILIES}
+        groups["js"].update(nombre=15, avant=7, octets=985000, inconnues=4, anticipes=1)
+        old = dict(PAGE_V2, mises_en_file=1, reprises=0, prioritaires=0, images_visibles_ms=0,
+                   icones=1, images_examinees=4, admissibles=0, nouvelles_admissions=0, motifs_secondaires={},
+                   attentes_rendu=1, rendu=dict(familles=groups, html_ms=75, html_octets=230,
+                                               interactif_ms=500, dom_ms=520, lcp_ms=678, tronque=0))
+        blank = dict.fromkeys(journal.DECISION_COUNTS, 0)
+        blank.update(exclusions={}, non_lancees={})
+        row = dict(blank, examinees=9, retenues=1, nouvelles=1, proposees=1,
+                   lancees_nouvelles=1, exclusions={"cookie": 3, "integrite": 4, "en_cours": 1})
+        page = dict(old, decisions=dict(js=row, polices=blank,
+                    css=dict(blank, proposees=2, non_lancees={"deja_connue": 2})))
+        image = dict(IMAGE_V2, prioritaire=1, file_ms=100, nouvelle_admission=0, attente_rendu=1,
+                     dependances_en_cours=2)
+        for event in (old, page, image, page):
+            self.assertTrue(request("journal", event=event))
+        for values in ({"examinees": 8}, {"examinees": True}, {"nouvelles": 2}, {"proposees": 0},
+                       {"exclusions": {"token=secret": 8}}, {"non_lancees": {"cookie": 1}},
+                       {"exclusions": {"prive": "secret"}}, {"exclusions": []}, {"lancees_nouvelles": 2},
+                       {"exclusions": {"cookie": 8, "statut": 0}}, {"retenues": -1}, {"url": "secret"}):
+            bad = dict(page["decisions"], js=dict(row, **values))
+            self.assertFalse(journal.record(dict(page, decisions=bad)), values)
+        for bad in (dict(page, mode="temoin"), dict(page, onglet_masque=1), dict(page, decisions={}),
+                    dict(page, decisions=dict(page["decisions"], secret=blank)),
+                    dict(image, dependances_en_cours=False), dict(page, decisions=None)):
+            self.assertFalse(journal.record(bad))
+        report = request("bilan")
+        self.assertEqual((report["schema"], report["anciens"], report["lignes_ignorees"]), (6, 1, 0))
+        self.assertEqual(report["assemblages"], 1)
+        data = report["modes"]["actif"]["decisions"]
+        self.assertEqual(data["js"]["examinees"], 18)
+        self.assertEqual(data["js"]["lancees_nouvelles"], 2)
+        self.assertEqual(data["js"]["exclusions"]["cookie envoyé"], 6)
+        self.assertEqual(sum(data["css"]["non_lancees"].values()), 4)
+        self.assertNotIn("secret", self.path.read_text())
+        output = subprocess.check_output([ELAN, "--stats"], text=True)
+        self.assertIn("2 retenues sur 18", output)
+        self.assertIn("déjà découverte par Firefox", output)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

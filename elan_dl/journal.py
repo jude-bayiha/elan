@@ -86,9 +86,45 @@ RENDER = set(STAGES) | {"html_octets", "tronque", "familles"}
 FAMILY = {"nombre", "avant", "actif_ms", "fin_ms", "octets", "inconnues", "anticipes"}
 PAGE_V5 = PAGE_V4 | {"rendu", "attentes_rendu"}
 IMAGE_V5 = IMAGE_V4 | {"attente_rendu"}
+PAGE_V6 = PAGE_V5 | {"decisions"}
+IMAGE_V6 = IMAGE_V5 | {"dependances_en_cours"}
+DEPENDENCIES = ("js", "css", "polices")
+DECISION_COUNTS = ("examinees", "retenues", "nouvelles", "proposees", "lancees_nouvelles")
+DECISION_KEYS = set(DECISION_COUNTS) | {"exclusions", "non_lancees"}
+NOT_SENT = {
+    "masquee": "onglet masqué", "economie": "économie de données", "page_parametree": "page avec paramètres",
+    "chemin_change": "autre page", "expiration": "prédiction expirée",
+    "deja_connue": "déjà découverte par Firefox", "sans_entete": "en-tête de page indisponible",
+}
+DEPENDENCY_SKIPS = {
+    **REQUEST_SKIPS,
+    **{key: SKIPS[key] for key in (
+        "cookie_reponse", "piece_jointe", "prive", "no_store", "no_cache", "cache_non_public",
+        "public_absent", "cache_valide", "variation", "accept_incompatible", "partage_absent",
+        "partage_limite", "partage_identifiants", "politique_origine", "taille_inconnue",
+        "plage_inattendue", "cache", "statut", "format", "reseau", "redirection", "economie")},
+    "methode": "méthode autre que GET", "entetes_absents": "en-têtes indisponibles",
+    "en_cours": "en cours au relevé", "revalidation": "requête conditionnelle",
+    "meme_origine": "même origine que le document", "limite_reponses": "limite de réponses atteinte",
+    "masquee": "onglet masqué", "page_parametree": "page avec paramètres",
+    "sans_element": "élément correspondant absent", "limite_dom": "limite d’analyse de la page",
+    "doublon": "plusieurs demandes du même fichier", "fragment": "lien avec fragment",
+    "identifiants": "élément avec identifiants", "integrite": "empreinte d’intégrité",
+    "nonce": "nonce de sécurité", "referent": "politique de référent spécifique",
+    "asynchrone": "script asynchrone", "module": "script module ou nomodule",
+    "type_script": "type de script incompatible", "priorite_basse": "faible priorité",
+    "apres_dom": "script découvert après DOMContentLoaded", "media": "média CSS inactif",
+    "desactive": "élément désactivé", "anonyme_absent": "mode anonyme absent",
+    "sans_chrono": "chronologie indisponible", "precoce": "déjà découverte tôt",
+    "police_prechargee": "police déjà préchargée", "police_tardive": "police demandée après le chargement",
+    "confirmation_police": "seconde demande de police attendue", "quota_famille": "plafond de la famille",
+    "quota_fichiers": "trois fichiers déjà retenus", "budget": "budget de 384 Kio épuisé",
+}
 
 
 def version(event):
+    if event.keys() in (PAGE_V6, IMAGE_V6):
+        return 6
     if event.keys() in (PAGE_V5, IMAGE_V5):
         return 5
     if event.keys() in (PAGE_V4, IMAGE_V4):
@@ -146,6 +182,34 @@ def _render(event):
             and total("octets") + data["html_octets"] == event["octets_visibles"])
 
 
+def _decisions(event):
+    if "decisions" not in event:
+        return True
+    data = event["decisions"]
+    if type(data) is not dict or data.keys() != set(DEPENDENCIES):
+        return False
+    for key, row in data.items():
+        if (type(row) is not dict or row.keys() != DECISION_KEYS
+                or not all(count(row[k]) for k in DECISION_COUNTS)):
+            return False
+        for field, allowed in (("exclusions", DEPENDENCY_SKIPS), ("non_lancees", NOT_SENT)):
+            reasons = row[field]
+            if (type(reasons) is not dict or not reasons.keys() <= allowed.keys()
+                    or not all(count(n) and n > 0 for n in reasons.values())):
+                return False
+        launched = event["rendu"]["familles"][key]["anticipes"]
+        limit = 3 if key == "css" else 1
+        if (row["examinees"] != row["retenues"] + sum(row["exclusions"].values())
+                or row["proposees"] != launched + sum(row["non_lancees"].values())
+                or not row["nouvelles"] <= row["retenues"] <= limit
+                or row["lancees_nouvelles"] > launched or row["proposees"] > limit
+                or (event["mode"] == "temoin" and (row["examinees"] or row["proposees"]))
+                or (event["onglet_masque"] and row["retenues"])):
+            return False
+    return (sum(row["proposees"] for row in data.values()) <= 3
+            and sum(row["retenues"] for row in data.values()) <= 3)
+
+
 def valid(event):
     """Ne jamais accepter de texte libre, d'en-tête ni de données de page."""
     if type(event) is not dict:
@@ -154,12 +218,13 @@ def valid(event):
         return True
     if not isinstance(event.get("page"), str) or not re.fullmatch(r"[0-9a-f]{32}", event["page"]):
         return False
-    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5) and event["type"] == "page":
+    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6) and event["type"] == "page":
         skips = event["exclusions"]
         return (event["mode"] in MODES and type(skips) is dict and skips.keys() <= SKIPS.keys()
                 and all(count(v) for v in skips.values())
-                and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions", "motifs_secondaires", "rendu"})
-                and _coverage(event) and _render(event)
+                and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions",
+                                                                "motifs_secondaires", "rendu", "decisions"})
+                and _coverage(event) and _render(event) and _decisions(event)
                 and event.get("preconnexions", 0) <= 2 and event.get("retrouves", 0) <= event["prechargements"]
                 and event.get("onglet_masque", 0) <= 1
                 and event.get("reprises", 0) <= event.get("mises_en_file", 0)
@@ -168,7 +233,7 @@ def valid(event):
                 and event.get("supplement_768", 0) <= min(3, event.get("hors_budget", 0))
                 and bool(event.get("hors_budget")) == bool(event.get("octets_hors_budget"))
                 and event["tailles_nulles"] <= event["ressources"] and event["prechargements"] <= 3)
-    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5) and event["type"] == "image":
+    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6) and event["type"] == "image":
         return (isinstance(event["issue"], str) and event["issue"] in OUTCOMES
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "issue"})
                 and event.get("externe", 0) <= 1 and event.get("temporisation", 0) <= 1
@@ -276,8 +341,23 @@ def _render_summary(rows):
             "attentes_rendu": sum(p["attentes_rendu"] for p in rows)}
 
 
+def _decision_summary(rows):
+    result = {}
+    for name in DEPENDENCIES:
+        items = [p["decisions"][name] for p in rows]
+        totals = {k: sum(item[k] for item in items) for k in DECISION_COUNTS}
+        totals["lancees"] = sum(p["rendu"]["familles"][name]["anticipes"] for p in rows)
+        for field, labels in (("exclusions", DEPENDENCY_SKIPS), ("non_lancees", NOT_SENT)):
+            reasons = Counter()
+            for item in items:
+                reasons.update(item[field])
+            totals[field] = {labels[k]: n for k, n in reasons.most_common()}
+        result[name] = totals
+    return result
+
+
 def summary():
-    batches = {i: [] for i in range(1, 6)}
+    batches = {i: [] for i in range(1, 7)}
     invalid = 0
     for line in _lines():
         try:
@@ -312,6 +392,7 @@ def summary():
             added += int(event.get("nouvelle_admission", 0) and event["issue"] == "assemble")
             stopped += event.get("temporisation", 0)
     modes = {mode: {"pages": len(rows),
+                    "decisions": _decision_summary(rows) if schema >= 6 else None,
                     "rendu": _render_summary(rows) if schema >= 5 else None,
                     "images_visibles_ms": _periods(p.get("images_visibles_ms", 0) for p in rows),
                     **{k: sum(p.get(k, 0) for p in rows) for k in ("mises_en_file", "reprises", "prioritaires", *sorted(COVERAGE))},
@@ -374,6 +455,17 @@ def display(report):
                       f"· {item['inconnues']} tailles nulles · {item['anticipes']} préchargements")
             if render["tronque"]:
                 print(f"  Relevés de ressources incomplets · {render['tronque']}")
+        if group["decisions"] and mode == "actif" and group["pages"]:
+            print("  Choix des préchargements · en mode actif")
+            for key, item in group["decisions"].items():
+                print(f"    {FAMILIES[key]} · {item['retenues']} retenues sur {item['examinees']} requêtes "
+                      f"pour une prochaine visite · {item['nouvelles']} grâce aux nouvelles règles")
+                for label, n in item["exclusions"].items():
+                    print(f"      {n:>4}  {label}")
+                print(f"    Préchargements demandés · {item['lancees']} sur {item['proposees']} prévus "
+                      f"· {item['lancees_nouvelles']} grâce aux nouvelles règles")
+                for label, n in item["non_lancees"].items():
+                    print(f"      {n:>4}  {label}")
         if report["schema"] >= 4 and mode == "actif":
             print(f"  {group['admissibles']} admissibles sur {group['images_examinees']} requêtes d’images "
                   f"· {group['nouvelles_admissions']} admises par les nouvelles règles")
