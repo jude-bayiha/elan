@@ -1,14 +1,14 @@
-# Contribuer à Élan
+# Contributing to Élan
 
-## Un changement vérifiable par commit
+## Keep each commit independently testable
 
-Prépare une branche courte depuis `main`. Choisis un message en français qui nomme la partie du projet et l’effet du changement. Par exemple, `fix(firefox): éviter une plage sur une image revalidée`.
+Start a short-lived branch from `main`. Use a concise English subject that names the component and the effect, such as `fix(firefox): skip range requests for revalidated images`.
 
-Un micro-commit doit être compréhensible, testable et réversible seul. Garde un correctif et son test de régression ensemble. Isole les renommages, les changements de comportement et les essais indépendants. Une seule ligne suffit si elle règle un problème complet. Si un commit casse le projet jusqu’au suivant, regroupe-les.
+Each micro-commit should be understandable, testable and reversible on its own. Keep a fix and its regression test together. Separate renames, behavior changes and independent experiments. A one-line commit is fine if it solves a complete problem. Combine commits if the first leaves the project broken until the next one.
 
-## Vérifier le changement
+## Verify your changes
 
-À la racine, avec Python 3.10 ou ultérieur et Requests, lance les tests locaux.
+From the project root, with Python 3.10 or later and Requests installed, run
 
 ```bash
 python3 -m unittest discover -v
@@ -16,14 +16,14 @@ git diff --check
 git diff --cached --check
 ```
 
-Installe GJS pour les tests des règles et de l’ordonnanceur. Le test de la fenêtre s’exécute avec GTK, libadwaita, PyGObject et une session graphique. Vérifie les motifs des tests ignorés.
+Install GJS for policy and scheduling tests. The window test requires GTK, libadwaita, PyGObject and a graphical session. Check why any tests were skipped.
 
-Pour un changement dans Firefox, reproduis au moins le cas concerné ainsi qu’un cas de repli. Le [guide des essais](docs/essais.md) décrit les prérequis et les profils jetables. Pour le moteur HTTP, utilise `python3 -m tests.demo` et `python3 -m tests.debit`. Les deux démonstrations restent en local. L’option `--internet` et le script autonome `test_segments.py` consomment des données Internet.
+For Firefox changes, reproduce the affected case and at least one fallback. The [benchmark guide](docs/benchmarks.md) covers prerequisites and disposable profiles. For the HTTP engine, run `python3 -m tests.demo` and `python3 -m tests.debit` locally. The `--internet` option and standalone `test_segments.py` use internet data.
 
-## Proposer une optimisation
+## Propose a performance change
 
-Précise l’hypothèse, le scénario, les versions et les conditions réseau. Alterne les essais avec et sans intervention. Distingue les visites à cache froid et à cache chaud. Indique les délais, le nombre d’essais, les octets inutiles, les replis et les éventuels échecs de décodage. Un cas défavorable est aussi utile qu’un cas favorable.
+Describe your hypothesis, scenario, versions and network conditions. Alternate active and control runs. Distinguish cold and warm caches. Report timings, sample sizes, wasted bytes, fallbacks and decoding failures. Include regressions.
 
-## Protéger les données
+## Protect browsing data
 
-Utilise des pages de test et des chiffres agrégés dans les contributions. Ne joins ni profil Firefox, ni historique, ni journaux bruts, ni cookies, ni lien privé. Si un problème touche à des données de session, évite les détails sensibles dans les tickets publics.
+Use test pages and aggregate measurements. Never attach profiles, history, raw logs, cookies or private links. Keep sensitive session details out of public issues.

@@ -1,11 +1,11 @@
-## Effet attendu
+## Expected impact
 
-Quel problème ce changement résout-il ?
+What problem does this change solve?
 
-## Vérifications
+## Verification
 
-Quelles commandes et quels scénarios as-tu exécutés ? Pour une optimisation, donne les conditions, les délais et le coût en octets.
+Which commands and scenarios did you run? For performance changes, include network conditions, timings and byte overhead.
 
-- [ ] Chaque commit regroupe un changement vérifiable.
-- [ ] Le comportement en cas d’échec est couvert lorsqu’il est concerné.
-- [ ] Les fichiers et exemples publiés ne contiennent aucune donnée personnelle de navigation.
+- [ ] Each commit contains one independently verifiable change.
+- [ ] Tests cover relevant fallback behavior.
+- [ ] Published files and examples contain no personal browsing data.

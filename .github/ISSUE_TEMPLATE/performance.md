@@ -1,19 +1,19 @@
 ---
-name: Mesure de performance
-about: Décrire un ralentissement ou proposer une expérience reproductible
+name: Performance report
+about: Report a slowdown or propose a reproducible experiment
 title: "[Performance] "
 ---
 
-## Ce qui se passe
+## Observed behavior
 
-Quel contenu tarde à apparaître et à quel moment de la visite ?
+Which content appeared late, and at what point during the visit?
 
 ## Reproduction
 
-Indique les versions d’Élan et de Firefox, le type de page, les conditions réseau, le nombre d’onglets et l’état du cache. Utilise un scénario public ou synthétique.
+Include Élan and Firefox versions, page type, network conditions, tab count and cache state. Use a public or synthetic scenario.
 
-## Mesures
+## Measurements
 
-Précise le nombre de passages, le premier affichage, le délai des images visibles, les octets supplémentaires et les motifs principaux d’exclusion. Distingue les modes actif et témoin si tu as essayé les deux.
+Include the number of runs, first paint, visible image timing, extra bytes and main exclusion reasons. Separate active and control measurements if you tried both.
 
-Partage seulement des chiffres agrégés. Laisse les URL privées, journaux bruts et captures de session sur ta machine.
+Share aggregate figures only. Keep private URLs, raw logs and session screenshots on your machine.

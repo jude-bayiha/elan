@@ -1,37 +1,37 @@
-# Feuille de route
+# Roadmap
 
-L’objectif d’Élan est de rendre la partie visible d’une page utilisable le plus tôt possible sur une connexion lente. Une page peut encore télécharger des photos hors écran alors que l’article se lit déjà. C’est cette avance qui nous intéresse.
+Élan aims to make the visible part of a page usable sooner on slow connections. Readers should be able to start an article while photos below the fold are still downloading.
 
-## 1. Savoir où le temps est passé
+## Measure where time goes
 
-- [x] Séparer les mesures du document, des feuilles CSS, des scripts, des polices, des images et des requêtes de données. Le [panneau Rendu et le journal](docs/firefox.md#journal-local-de-firefox) distinguent les durées qui se chevauchent au sein de chaque famille.
-- [x] Expliquer les choix de préchargement du JavaScript, des styles et des polices par famille, sur une page et dans le bilan local.
-- [x] Vérifier le démarrage de deux applications de test, l’une avec React sur du HTML livré par le serveur et l’autre avec Svelte côté navigateur.
-- [x] Distinguer les changements de vue du chargement initial et relever les modules, les appels de données et l’apparition d’un contrôle visible sans journaliser les chemins ni les interactions.
-- [x] Vérifier par un clic dans les [applications de test](docs/essais.md#démarrage-et-changement-de-vue-avec-react-et-svelte) que le bouton répond après l’hydratation ou le montage.
-- [ ] Tester les transitions qui lancent les données avant de changer l’adresse et celles qui gardent la même adresse. Mesurer les faux positifs sur une page dont le contenu se met à jour en continu.
-- [ ] Distinguer sur une page de test le temps de transfert d’un script et le temps consacré à son exécution. Vérifier les effets sur le premier affichage en faisant varier un seul délai à la fois.
-- [x] Relever le plus grand élément affiché (LCP) au moment du bilan initial lorsque Firefox le permet. Garder cette durée et son nombre d’observations séparés du premier affichage.
-- [ ] Compléter le LCP provisoire au premier geste ou au masquage de la page. Compter séparément les observations manquantes.
-- [x] Distinguer les premières visites, les visites suivantes et les revalidations dans le banc d’essai, sans stocker les adresses dans le journal.
-- [ ] Construire trois pages locales reproductibles avec un article illustré, une galerie et une interface dont les ressources arrivent tard. Simuler des débits partagés et plusieurs latences.
+- [x] Separate HTML, CSS, scripts, fonts, images and data requests. Merge overlapping intervals within each family in the [rendering panel and logs](docs/firefox.md#local-logs).
+- [x] Explain preload decisions by resource family for individual pages and across local sessions.
+- [x] Test React hydration of server-rendered HTML and client-side mounting in Svelte.
+- [x] Separate in-page transitions from initial loads. Count modules, data calls and visible controls without logging paths or interactions.
+- [x] Verify button responses after hydration or mounting in the [test applications](docs/benchmarks.md#react-and-svelte).
+- [ ] Test data requests that precede URL changes and views that retain the same URL. Measure false positives on continuously updating pages.
+- [ ] Separate script transfer and execution time on a test page. Vary one delay at a time.
+- [x] Capture provisional Largest Contentful Paint (LCP) when Firefox exposes it. Keep its timing and sample count separate from first paint.
+- [ ] Finalize LCP on first interaction or when the page becomes hidden. Count missing observations separately.
+- [x] Distinguish first visits, return visits and revalidations in benchmarks without logging addresses.
+- [ ] Test an illustrated article, a gallery and an interface with late dependencies at several shared bandwidth limits and latencies.
 
-**Pour valider cette étape**, reproduire les temps de référence avec le mode témoin, préciser le nombre de mesures et publier des résultats agrégés sur données synthétiques.
+Validate measurements against control mode. Publish aggregate synthetic results with sample sizes.
 
-## 2. Réduire l’attente avant le contenu visible
+## Reduce the wait for visible content
 
-- [ ] Tester la préparation d’une connexion sur les origines publiques utiles lorsque le coût de connexion est élevé.
-- [x] Donner une priorité bornée au document, aux styles, aux polices et aux scripts. Vérifier le coût des préchargements sur une page à découverte tardive.
-- [x] Anticiper un module public versionné dans les cas simples et différer les plages d’images pendant une navigation interne.
-- [ ] Mesurer le compromis entre l’attente des dépendances et le chargement de l’image principale sur des pages représentatives.
-- [ ] Comparer le budget de préchargement fixe à un budget adapté au débit et au taux de réutilisation. Commencer par simuler la décision sans télécharger de contenu supplémentaire.
+- [ ] Test preconnections to useful public origins when connection setup is expensive.
+- [x] Give HTML, styles, fonts and scripts bounded priority. Measure the cost of preloading late dependencies.
+- [x] Preload simple versioned public modules and defer additional image ranges during internal navigation.
+- [ ] Measure the trade-off between waiting for dependencies and loading the main image.
+- [ ] Compare a fixed preload budget with one based on throughput and reuse. Simulate decisions before requesting extra bytes.
 
-**Pour conserver une optimisation**, vérifier que le délai médian diminue sur les scénarios ciblés. Examiner également les visites lentes au 90e centile, le chargement complet et les octets envoyés par le serveur. Documenter toute régression.
+Keep an optimization when median latency improves on the intended scenarios. Check the 90th percentile, total load time and server bytes. Document regressions.
 
-## 3. Éviter le travail inutile
+## Avoid unnecessary work
 
-- [ ] Détecter plus tôt une liaison déjà saturée et réduire les requêtes parallèles.
-- [ ] Vérifier le comportement avec plusieurs onglets, une connexion instable et un cache chaud.
-- [ ] Automatiser les essais de repli lors d’un changement de contenu, d’autorisation ou de politique de cache.
+- [ ] Detect saturated connections earlier and reduce parallel requests.
+- [ ] Test competing tabs, intermittent connections and warm caches.
+- [ ] Automate fallback tests for changes in content, authorization or caching policy.
 
-Chaque expérimentation doit pouvoir être suspendue. Les contenus privés restent exclus du découpage et les résultats publics doivent être reproductibles sans historique de navigation personnel.
+Every experiment must be easy to suspend. Keep private content out of segmentation and make published results reproducible without browsing history.

@@ -1,11 +1,11 @@
-# Python et environnements locaux
+# Python and local environments
 __pycache__/
 *.py[cod]
 .venv/
 .coverage
 .pytest_cache/
 
-# Téléchargements, profils et fichiers locaux
+# Downloads, profiles and local files
 .elan-*.part
 *.pyz
 *.zip
@@ -18,7 +18,7 @@ profil-principal.json
 *.key
 *.p12
 
-# Les journaux de navigation et les mesures Internet restent sur la machine.
+# Keep browsing logs and live internet measurements local.
 *.jsonl
 *.log
 /mesures/*
