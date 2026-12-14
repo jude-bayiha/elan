@@ -477,7 +477,8 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                 background = extension / "background.js"
                 script = background.read_text().replace(
                     "onBeforeRequest.addListener(d => {", "onBeforeRequest.addListener(d => setTimeout(() => {", 1
-                ).replace('}, {urls: http, types: ["main_frame"]});', '}, 180), {urls: http, types: ["main_frame"]});')
+                ).replace('}, {urls: http, types: ["main_frame"]});', '}, 180), {urls: http, types: ["main_frame"]});', 1)
+                assert script.count('}, 180), {urls: http, types: ["main_frame"]});') == 1
                 background.write_text(script)
             if mode == "report":
                 with (extension / "popup.js").open("a") as instrument:
