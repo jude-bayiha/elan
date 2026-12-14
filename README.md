@@ -33,7 +33,8 @@ L’installation ajoute les lanceurs et le moteur de messagerie native dans ton 
 2. Ouvre **Rendu** pour voir le transfert HTML et les requêtes en cours avant le premier affichage. Le tableau distingue les styles, les scripts, les polices, les images, les appels de données et les autres ressources.
 3. Dans **Décisions**, sélectionne JavaScript, les styles CSS ou les polices. Tu peux voir pourquoi Élan a retenu ou écarté les requêtes de la page et consulter les totaux du journal local.
 4. Recharge la même page dans le même onglet. Compare les fichiers retenus à la première visite aux préchargements lancés à la deuxième. Recommence en **mode témoin**, puis alterne les deux modes sur plusieurs séries.
-5. Consulte **Bilan local** ou exécute `./elan --stats`. Vérifie les délais, les requêtes admissibles et les octets supplémentaires inutilisés.
+5. Si l’application change d’adresse sans recharger la page, ouvre une autre vue et consulte **Vues**. Repère le premier changement visible, le moment où la vue semble stable et les requêtes lancées entre les deux.
+6. Consulte **Bilan** ou exécute `./elan --stats`. Vérifie les délais, les requêtes admissibles et les octets supplémentaires inutilisés.
 
 Un assemblage réussi indique que des octets reçus en parallèle ont servi. Le gain se mesure sur le délai d’affichage. Quand la connexion est saturée, chaque requête supplémentaire peut retarder le reste de la page. Les [essais sur serveur local](docs/essais.md) décrivent des cas favorables et défavorables.
 
@@ -44,7 +45,9 @@ Un assemblage réussi indique que des octets reçus en parallèle ont servi. Le 
 - [Le moteur local](elan_dl/browser_host.py) calcule les bornes et vérifie les résultats. Firefox reste responsable du trafic de la page et peut poursuivre le transfert initial en cas d’erreur.
 - [Le téléchargeur autonome](docs/telechargements.md) traite les liens directs depuis GTK ou le terminal. Il sait vérifier une empreinte SHA-256.
 
-Sur une application comme React ou Svelte, Élan observe le chargement du document et de ses ressources. Les modules JavaScript et les appels de données restent gérés par le site et Firefox. Les changements de vue sans nouveau document ne donnent pas de mesure de page distincte. Les [essais des deux applications](docs/essais.md#démarrage-et-changement-de-vue-avec-react-et-svelte) précisent les cas couverts.
+Depuis la 0.9, Élan peut anticiper un module JavaScript public et versionné lors d’une nouvelle visite. Quand tu changes de vue dans une application, il peut différer les requêtes supplémentaires d’images pendant un import ou un appel de données. Il ne déclenche aucun appel d’API à ta place. Le journal sépare chaque transition observée du chargement du document.
+
+Un bouton peut apparaître avant que son gestionnaire de clic soit prêt. Dans les [essais React et Svelte](docs/essais.md#démarrage-et-changement-de-vue-avec-react-et-svelte), un clic de test permet de vérifier qu’il répond. En navigation ordinaire, Élan se limite aux indices visuels et réseau.
 
 Élan agit dans le profil où le module est actif et sur les fichiers confiés au téléchargeur. La capacité physique de l’accès Internet reste la même.
 
