@@ -1,0 +1,54 @@
+# Élan
+
+**Afficher plus tôt ce qui compte sur une page, même sur une connexion lente.**
+
+Élan est un prototype pour Firefox sous Linux. Imagine une galerie de vingt photos dont deux seulement sont à l’écran. Élan repère les images visibles et leur donne la priorité quand une requête supplémentaire peut aider. Lors d’une visite suivante, il peut aussi anticiper une ressource publique que le navigateur avait découverte tardivement.
+
+[Guide Firefox](docs/firefox.md) · [Essais et résultats](docs/essais.md) · [Téléchargeur](docs/telechargements.md) · [Feuille de route](ROADMAP.md)
+
+## Essayer Élan
+
+Il faut Linux, Python 3.10 ou ultérieur et Requests pour le moteur. L’intégration Firefox utilise une installation native de Firefox 128 ou ultérieur et le Python système dans `/usr/bin/python3`. La fenêtre du téléchargeur ajoute PyGObject, GTK 4.10 et libadwaita 1.4 ou ultérieurs.
+
+```bash
+git clone https://github.com/jude-bayiha/elan.git
+cd elan
+./elan --help
+```
+
+**Pour une démonstration sans installation**, lance `python3 -m tests.demo`. Elle télécharge un fichier de test depuis un serveur temporaire sur la machine.
+
+**Pour essayer l’extension dans un profil dédié**, exécute ces commandes depuis le dossier du projet, sans droits administrateur.
+
+```bash
+./installer.py
+./elan --firefox
+```
+
+L’installation ajoute les lanceurs et le moteur de messagerie native dans ton compte Linux. Le module expérimental est chargé temporairement. Pour préparer ton navigateur habituel, consulte d’abord le [guide des profils et du retrait](docs/firefox.md). La commande `./installer.py --retirer` désinstalle les composants d’Élan et conserve le profil dédié et les téléchargements.
+
+## Observer l’effet sur une page
+
+1. Ouvre une page dans le profil de test et consulte le panneau **Élan**. Repère le premier affichage et le délai de chargement des images visibles.
+2. Recharge la page dans le même onglet pour tester l’anticipation. Recommence en **mode témoin**, puis alterne les deux modes sur plusieurs séries.
+3. Consulte **Bilan local** ou exécute `./elan --stats`. Vérifie les délais, les requêtes admissibles et les octets supplémentaires inutilisés.
+
+Un assemblage réussi indique que des octets reçus en parallèle ont servi. Le gain se mesure sur le délai d’affichage. Quand la connexion est saturée, chaque requête supplémentaire peut retarder le reste de la page. Les [essais sur serveur local](docs/essais.md) décrivent des cas favorables et défavorables.
+
+## Comment ça fonctionne
+
+- [L’extension](firefox/) choisit des ressources publiques et limite les préchargements à trois fichiers et 384 Kio par page. L’ordonnanceur partage au plus deux requêtes de plage supplémentaires entre les onglets.
+- [Le moteur local](elan_dl/browser_host.py) calcule les bornes et vérifie les résultats. Firefox reste responsable du trafic de la page et peut poursuivre le transfert initial en cas d’erreur.
+- [Le téléchargeur autonome](docs/telechargements.md) traite les liens directs depuis GTK ou le terminal. Il sait vérifier une empreinte SHA-256.
+
+Élan agit dans le profil où le module est actif et sur les fichiers confiés au téléchargeur. La capacité physique de l’accès Internet reste la même.
+
+## Confidentialité
+
+Le module peut observer les requêtes HTTP et HTTPS et modifier certaines réponses. Il est désactivé en navigation privée. Les requêtes avec cookie ou en-tête d’autorisation sont exclues du découpage. Pour tes premiers essais, utilise des pages publiques sans données sensibles.
+
+Le journal local est activé par défaut. Il contient des horaires, des volumes et des codes de décision, sans URL, domaine ni cookie. Désactive **Journal local** pour suspendre son écriture. Les [détails de conservation et d’effacement](docs/firefox.md#journal-local-de-firefox) décrivent les deux fichiers locaux. Garde les journaux bruts hors des tickets et des contributions.
+
+## Développer
+
+Lance `python3 -m unittest discover -v` depuis la racine. GJS permet d’exécuter les tests JavaScript. Le test graphique nécessite une session d’affichage et les dépendances GTK. Le [guide de contribution](CONTRIBUTING.md) explique comment découper une évolution en micro-commits et vérifier ses performances.
