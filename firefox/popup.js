@@ -44,7 +44,7 @@ function showRender(s) {
   lastRender = s.page;
 }
 
-const views = {page: "current", render: "render-view", choices: "choice-view", report: "history"};
+const views = {page: "current", render: "render-view", routes: "route-view", choices: "choice-view", report: "history"};
 let snapshot = null, historyReport = null;
 function reasons(id, entries, labels) {
   const rows = [];
@@ -68,7 +68,7 @@ function showChoices() {
   const row = all ? active?.decisions?.[key] : measured && snapshot.decisions?.[key];
   el("choice-results").hidden = !row;
   el("choice-state").textContent = all ?
-    (!active ? "Journal indisponible." : !row ? "En attente des mesures de la version 0.8." :
+    (!active ? "Journal indisponible." : !row ? "En attente de nouvelles mesures." :
       active.pages + (active.pages === 1 ? " page en mode actif" : " pages en mode actif")) :
     (!snapshot?.enabled ? "Élan est en pause." : snapshot.control ? "Mode témoin · Aucun préchargement." :
       !row ? "En attente du chargement de cette page." : "Décisions du dernier chargement");
@@ -85,15 +85,54 @@ function showChoices() {
   document.querySelector(".reasons").scrollTop = 0;
 }
 
+function showRoutes() {
+  if (el("route-view").hidden) return;
+  const scope = el("route-scope").value;
+  const current = scope === "current";
+  const start = current ? snapshot : historyReport?.modes?.[scope];
+  const route = current ? start?.lastView : start?.vues;
+  const active = current && start?.viewActive;
+  const hasStart = current ? start?.logged : start?.pages && route;
+  const hasView = current ? route : route?.nombre;
+  const metric = value => time(current ? value : value?.mediane_ms);
+  el("start-results").hidden = !hasStart;
+  el("route-results").hidden = !hasView;
+  if (hasStart) {
+    el("start-control").textContent = metric(start.controle_ms);
+    el("start-modules").textContent = start.modules + " · " + start.modules_anticipes;
+  }
+  const status = {stable: "Stabilisée", remplacee: "Remplacée", masquee: "Onglet masqué",
+    quitte: "Document quitté", expiration: "Mesure interrompue après 8 s"};
+  el("route-state").textContent = current ?
+    (!start?.enabled ? "Élan est en pause." : active ?
+      (route ? "Vue précédente · Nouvelle mesure en cours…" : "Changement de vue en cours…") :
+      !start.logged ? "En attente du chargement de la page." :
+      !route ? "Aucun changement de vue observé dans cet onglet." :
+      "Vue " + start.viewCount + " · " + status[route.issue] + (route.tronque ? " · Relevé partiel" : "")) :
+    (!start ? "Journal indisponible." : !hasView ? "Aucune vue enregistrée dans ce mode avec la 0.9." :
+      "Durées médianes · " + route.stable_ms.n + " vues stables sur " + route.nombre +
+      (route.tronque ? " · Relevés partiels" : ""));
+  if (!hasView) return;
+  el("route-paint").textContent = metric(route.premier_ms);
+  el("route-stable").textContent = metric(route.stable_ms);
+  el("route-control").textContent = metric(route.controle_ms);
+  el("route-js").textContent = route.js + " · " + route.modules;
+  el("route-fetch").textContent = route.css + " · " + route.donnees;
+  el("route-network").textContent = metric(route.actif_js_ms) + " / " + metric(route.actif_donnees_ms);
+  el("route-bytes").textContent = volume(route.octets_visibles);
+  el("route-waits").textContent = route.attentes_images;
+}
+
 async function showTab(name) {
   for (const [id, view] of Object.entries(views)) {
     el(id).setAttribute("aria-pressed", String(name === id));
     el(view).hidden = name !== id;
   }
-  if (name === "choices") {
-    showChoices();
+  if (name === "choices" || name === "routes") {
+    const update = name === "choices" ? showChoices : showRoutes;
+    update();
     historyReport = await browser.runtime.sendMessage({op: "bilan"}).catch(() => null);
-    showChoices();
+    update();
     return;
   }
   if (name !== "report") return;
@@ -139,6 +178,7 @@ async function render(op = "snapshot") {
   const s = await browser.runtime.sendMessage({op, tab: tab.id, ids});
   const changed = snapshot?.page !== s.page || snapshot?.logged !== s.logged;
   snapshot = s;
+  if (el("route-scope").value === "current") showRoutes();
   if (changed && el("choice-scope").value === "current") showChoices();
   showRender(s);
   el("toggle").textContent = s.enabled ? "Suspendre" : "Réactiver";
@@ -178,5 +218,6 @@ el("control").onchange = () => refresh("control");
 el("logging").onchange = () => refresh("logging");
 for (const id of Object.keys(views)) el(id).onclick = () => showTab(id);
 el("choice-family").onchange = el("choice-scope").onchange = showChoices;
+el("route-scope").onchange = showRoutes;
 refresh();
 setInterval(() => refresh(), 1000);

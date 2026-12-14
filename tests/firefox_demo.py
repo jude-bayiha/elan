@@ -491,6 +491,29 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                 ).replace('}, {urls: http, types: ["main_frame"]});', '}, 180), {urls: http, types: ["main_frame"]});', 1)
                 assert script.count('}, 180), {urls: http, types: ["main_frame"]});') == 1
                 background.write_text(script)
+            if mode == "cdn-render-app":
+                with (extension / "popup.js").open("a") as instrument:
+                    instrument.write("""
+const waitView = setInterval(async () => {
+  if (!snapshot?.lastView) return;
+  clearInterval(waitView);
+  await showTab("routes");
+  let height = document.body.getBoundingClientRect().height;
+  const fields = ["route-state","route-js","route-fetch","start-modules","route-stable"].map(id => el(id).textContent);
+  const pageOK = !el("route-results").hidden && !el("start-results").hidden &&
+    el("route-js").textContent === "1 · 1" && el("route-fetch").textContent === "0 · 1" &&
+    el("start-modules").textContent === "1 · 1" && el("route-stable").textContent !== "—";
+  el("route-scope").value = "actif";
+  el("route-scope").dispatchEvent(new Event("change"));
+  height = Math.max(height, document.body.getBoundingClientRect().height);
+  const activeOK = !el("route-results").hidden && el("route-js").textContent === "2 · 2" &&
+    el("route-state").textContent.includes("2 vues stables sur 2");
+  el("route-scope").value = "temoin";
+  el("route-scope").dispatchEvent(new Event("change"));
+  const controlOK = el("route-results").hidden && el("start-results").hidden;
+  fetch(""" + json.dumps(url + "bilan") + """, {method:"POST",body:JSON.stringify({height,fields,pageOK,activeOK,controlOK})});
+}, 35);
+""")
             if mode == "report":
                 with (extension / "popup.js").open("a") as instrument:
                     instrument.write("""
@@ -593,7 +616,12 @@ if (""" + json.dumps(mode) + """ === "mid-pause") {
     browser.tabs.create({url:target+"warm"});
   }
 });
+let viewsSeen = 0;
 browser.runtime.onMessage.addListener((msg, sender) => {
+  if (""" + json.dumps(mode) + """ === "cdn-render-app" && msg.op === "view-end" &&
+      msg.measurement?.issue === "stable" && ++viewsSeen === 2) {
+    browser.tabs.create({url:browser.runtime.getURL("popup.html"), active:false});
+  }
   if (msg.op === "start" && sender.url === target && """ + json.dumps(mode) + """ === "gallery-tabs") {
     browser.tabs.create({url:target+"other",active:false});
   }
@@ -621,6 +649,10 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                         "ranges": sorted(server.ranges), "sent": server.sent, "size": len(server.archive)}
             if not server.done.wait(100 if mode.startswith("gallery") else 22):
                 raise RuntimeError(f"Pas de mesure pour {mode} — {server.ranges} {server.stats}")
+            if mode == "cdn-render-app":
+                assert server.reported.wait(6), "Panneau Vues indisponible"
+                summary = server.report
+                assert summary["height"] <= 600 and summary["pageOK"] and summary["activeOK"] and summary["controlOK"], summary
             if mode == "report":
                 assert server.reported.wait(6), "Bilan local indisponible"
                 summary = server.report

@@ -9,8 +9,9 @@
 <nav aria-label="Mesures">
 <button id="page" type="button" aria-pressed="true">Page</button>
 <button id="render" type="button" aria-pressed="false">Rendu</button>
+<button id="routes" type="button" aria-pressed="false">Vues</button>
 <button id="choices" type="button" aria-pressed="false">Décisions</button>
-<button id="report" type="button" aria-pressed="false">Bilan local</button>
+<button id="report" type="button" aria-pressed="false" title="Bilan local">Bilan</button>
 </nav>
 <section id="current">
 <p id="state" role="status">Vérification du moteur…</p>
@@ -52,6 +53,38 @@
 <p class="definition">Avant le premier affichage, les durées de plusieurs familles peuvent se chevaucher.</p>
 </div>
 </section>
+<section id="route-view" hidden>
+<div class="filters">
+<select id="route-scope" aria-label="Source des mesures de navigation">
+<option value="current">Dernière vue de cet onglet</option>
+<option value="actif">Journal local · Élan actif</option>
+<option value="temoin">Journal local · Mode témoin</option>
+</select>
+</div>
+<p id="route-state" role="status"></p>
+<div id="route-results" hidden>
+<div class="time">
+<div><span>Premier changement</span><b id="route-paint">—</b></div>
+<div><span>Stabilité estimée</span><b id="route-stable">—</b></div>
+</div>
+<dl>
+<div><dt>Contrôle visible dans la vue</dt><dd id="route-control">—</dd></div>
+<div><dt>Scripts · dont modules</dt><dd id="route-js">—</dd></div>
+<div><dt>Styles · appels de données</dt><dd id="route-fetch">—</dd></div>
+<div><dt title="Durées des requêtes, en regroupant celles qui se chevauchent dans chaque famille.">Réseau · scripts / données</dt><dd id="route-network">—</dd></div>
+<div><dt>Volume visible</dt><dd id="route-bytes">—</dd></div>
+<div><dt>Découpages différés</dt><dd id="route-waits">—</dd></div>
+</dl>
+</div>
+<div id="start-results" hidden>
+<h2>Chargement initial</h2>
+<dl>
+<div><dt>Premier contrôle visible</dt><dd id="start-control">—</dd></div>
+<div><dt>Modules repérés · anticipés</dt><dd id="start-modules">—</dd></div>
+</dl>
+</div>
+<p class="definition">La vue change sans recharger la page. Un bouton visible peut encore attendre son code.</p>
+</section>
 <section id="choice-view" hidden>
 <div class="filters">
 <select id="choice-family" aria-label="Type de ressource">
@@ -68,9 +101,9 @@
 <div title="Fichiers retenus pour une prochaine visite de la même page."><span>Fichiers retenus</span><b id="selected">—</b></div>
 </div>
 <dl>
-<div><dt>Retenus grâce à la 0.8</dt><dd id="new-selected">—</dd></div>
+<div><dt>Retenus par les règles depuis la 0.8</dt><dd id="new-selected">—</dd></div>
 <div title="Demandes envoyées à Firefox parmi les fichiers retenus au passage précédent."><dt>Préchargements lancés / prévus</dt><dd id="launched">—</dd></div>
-<div><dt>Dont lancés grâce à la 0.8</dt><dd id="new-launched">—</dd></div>
+<div><dt>Dont lancés grâce à ces règles</dt><dd id="new-launched">—</dd></div>
 </dl>
 <div class="reasons" tabindex="0" role="region" aria-label="Détail des décisions">
 <h2>Motifs d’exclusion</h2><dl id="excluded"></dl>
