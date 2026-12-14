@@ -461,6 +461,12 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                 journal.parent.parent.mkdir(parents=True, exist_ok=True)
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
+            if mode == "cdn-render-blind":
+                # Simuler une taille masquée dans la copie réservée à ce profil.
+                script = extension / "page.js"
+                original = script.read_text()
+                assert original.count("timing.encodedBodySize") == 1
+                script.write_text(original.replace("timing.encodedBodySize", "0"))
             if mode == "startup":
                 # La première page finit son chargement avant la réponse native.
                 manifest = d / ".mozilla/native-messaging-hosts" / (firefox.HOST_ID + ".json")
@@ -498,7 +504,8 @@ const waitReport = setInterval(() => {
 }, 50);
 """)
             button = {"paused": "toggle", "control": "control", "shared-control": "control", "cdn-control": "control",
-                      "gallery-control": "control", "cdn-render-control": "control", "nolog": "logging"}.get(mode)
+                      "gallery-control": "control", "cdn-render-control": "control",
+                      "cdn-render-build-control": "control", "nolog": "logging"}.get(mode)
             if button:
                 # Le panneau et le bouton sont ceux de l’extension. Le clic reste
                 # dans le profil éphémère et ouvre uniquement le site de test.
@@ -557,7 +564,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg.op === "start" && sender.url === target && """ + json.dumps(mode) + """ === "gallery-tabs") {
     browser.tabs.create({url:target+"other",active:false});
   }
-  if (msg.op === 'loaded' && sender.url === target) {
+  if (msg.op === 'loaded' && sender.url.split('?')[0] === target) {
     fetch(target+'stats', {method:'POST', body:JSON.stringify({...snapshot(sender.tab.id),conditionVisible})});
     if (""" + json.dumps(mode) + """ === "report") {
       browser.tabs.create({url:browser.runtime.getURL("popup.html"), active:false});
@@ -599,7 +606,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     time.sleep(0.05)
             raw = journal.read_text() if journal.exists() else ""
             assert all(marker not in raw for marker in ("127.0.0.1", "image.png", "test=present", "secret-test", "original-test",
-                                                        server.image_tag.strip('"'), "theme.css", "probe.ttf", "app.js",
+                                                        server.image_tag.strip('"'), "theme.css", "probe.ttf", "app.js", "0a4c17bf",
                                                         "customer", "fit=cover", "v=20261214", "http://", "https://"))
             events = [json.loads(line) for line in raw.splitlines()]
             if mode in ("direct", "direct-fast", "no-host", "blocked"):

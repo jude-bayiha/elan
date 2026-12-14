@@ -6,7 +6,10 @@ from pathlib import Path
 import subprocess
 import time
 
-MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard")
+BUILDS = ("cdn-render-build", "cdn-render-build-control")
+CHUNKED = ("cdn-render-chunked", "cdn-render-cors", "cdn-render-blind")
+MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard",
+         "cdn-render-connect", "cdn-render-query", *BUILDS, *CHUNKED)
 APP = b'order.push("app");' + b' ' * 96000
 
 
@@ -26,6 +29,8 @@ def body(handler):
     path = handler.path.split("?")[0]
     if path == "/":
         reload = "" if server.results else "location.reload();"
+        if not server.results and mode == "cdn-render-query":
+            reload = 'location.replace("/?edition=secret-test");'
         return f"""<!doctype html><html><meta charset="utf-8"><title>Élan</title>
 <script>
 const order=["début"];
@@ -40,8 +45,14 @@ onload=async()=>{{
   setTimeout(async()=>{{
     const nav=performance.getEntriesByType("navigation")[0];
     const paint=performance.getEntriesByName("first-contentful-paint","paint")[0];
+    function measured(path) {{
+      const found=performance.getEntriesByType("resource").filter(e=>new URL(e.name).pathname===path);
+      const entry=found[0];
+      return found.length===1 && entry.transferSize && entry.responseEnd ? entry.encodedBodySize : 0;
+    }}
     await fetch("/result",{{method:"POST",body:JSON.stringify({{
       valid:ok, load:Math.round(nav.loadEventEnd), paint:Math.round(paint?.startTime||0),
+      sizes:{{css:measured("/theme.css"),js:measured("/app.js")}},
       preloads:[...document.querySelectorAll("link[rel=preload]")].map(n=>n.as).sort()
     }})}});
     {reload}
@@ -53,8 +64,11 @@ onload=async()=>{{
         origin = server.cdn_url
         sri = base64.b64encode(hashlib.sha256(APP).digest()).decode()
         integrity = f' integrity="sha256-{sri}"' if guard else ""
-        markup = (f'<link rel="stylesheet" crossorigin="anonymous" href="{origin}theme.css">'
-                  f'<script crossorigin="anonymous" src="{origin}app.js"{integrity}></script>')
+        css = "theme.css?version=3.8.1" if mode in BUILDS else "theme.css"
+        js = "app.js?v=0a4c17bf" if mode in BUILDS else "app.js"
+        cross = "" if mode == "cdn-render-connect" else ' crossorigin="anonymous"'
+        markup = (f'<link rel="stylesheet"{cross} href="{origin}{css}">'
+                  f'<script{cross} src="{origin}{js}"{integrity}></script>')
         return ('order.push("attente");document.write(' + json.dumps(markup) + ');').encode(), "text/javascript"
     if path == "/data":
         return b"ok", "text/plain"
@@ -65,7 +79,7 @@ onload=async()=>{{
         return (b"@font-face{font-family:Probe;src:url('/probe.ttf" + suffix.encode() +
                 b"')}h1{font:28px Probe;color:rgb(0,100,90)}" + b" " * 16000), "text/css"
     if path == "/probe.ttf":
-        return server.font, "font/ttf"
+        return server.font, "application/x-font-ttf" if mode in BUILDS else "font/ttf"
     return None
 
 
@@ -82,28 +96,75 @@ def serve(handler):
         server.assets[len(server.visits)].append((mime, len(data)))
         time.sleep(.065)
     handler.send_response(200)
-    if external:
+    asset = external and mime in ("text/javascript", "text/css")
+    chunked = asset and server.scenario in CHUNKED
+    if external and not (asset and server.scenario == "cdn-render-connect"):
         handler.send_header("Access-Control-Allow-Origin", "*")
+    if chunked and server.scenario == "cdn-render-chunked":
+        handler.send_header("Timing-Allow-Origin", "*")
     handler.send_header("Cache-Control", "public, max-age=0" if external and server.scenario != "cdn-render-private"
                         else "private, no-store")
     handler.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
-    handler.send_header("Content-Length", str(len(data)))
+    if chunked:
+        handler.send_header("Transfer-Encoding", "chunked")
+    else:
+        handler.send_header("Content-Length", str(len(data)))
     handler.end_headers()
     for index in range(0, len(data), 8192):
         block = data[index:index + 8192]
         server.shaper.wait(len(block))
-        handler.wfile.write(block)
+        if chunked:
+            handler.wfile.write(f"{len(block):x}\r\n".encode() + block + b"\r\n")
+        else:
+            handler.wfile.write(block)
+    if chunked:
+        handler.wfile.write(b"0\r\n\r\n")
 
 
 def verify(mode, visits, pages, cdn):
     assert len(visits) == 2 and all(v["valid"] for v in visits), visits
     groups = pages[-1]["rendu"]["familles"]
-    expected = {"cdn-render": ["script", "style"], "cdn-render-guard": ["style"]}.get(mode, [])
+    expected = ["script", "style"] if mode in ("cdn-render", "cdn-render-build", "cdn-render-chunked") else []
+    if mode == "cdn-render-guard":
+        expected = ["style"]
+    first, second = (page["decisions"] for page in pages[-2:])
+    if mode == "cdn-render-build" or mode in CHUNKED:
+        expected, budget = [], 0
+        for key, kind, mime in (("css", "style", "text/css"), ("js", "script", "text/javascript")):
+            size = dict(cdn.assets[0])[mime]
+            # Les tailles visibles par le site et par le module peuvent différer.
+            # Le serveur donne la taille de référence, y compris sans Timing-Allow-Origin.
+            if mode == "cdn-render-blind":
+                assert first[key]["exclusions"].get("taille_inconnue") == 1, first
+                continue
+            if mode in CHUNKED and visits[0]["sizes"][key]:
+                assert visits[0]["sizes"][key] == size, visits
+            expected.append(kind)
+            budget += size
+            assert first[key]["retenues"] == first[key]["nouvelles"] == 1, first
+            assert second[key]["lancees_nouvelles"] == 1, second
+        expected.sort()
+        assert pages[-2]["octets_retenus"] == budget, (first, cdn.assets)
+        assert first["polices"]["exclusions"] == {"confirmation_police": 1}, first
+    if mode == "cdn-render-query":
+        for key in ("css", "js"):
+            assert second[key]["non_lancees"] == {"page_parametree": 1}, second
+            assert second[key]["exclusions"].get("page_parametree") == 1, second
+    if mode == "cdn-render-connect":
+        assert pages[-1]["preconnexions"] == 1, second
+        assert first["js"]["exclusions"].get("partage_absent") == 1, first
+    if mode == "cdn-render-guard":
+        assert first["js"]["exclusions"].get("integrite") == 1, first
+        assert first["polices"]["exclusions"] == {"url_sensible": 1}, first
+    if mode == "cdn-render-private":
+        assert all(row["exclusions"] == {"prive": row["examinees"]} for row in first.values()), first
+    if mode.endswith("-control"):
+        assert not any(g["examinees"] or g["proposees"] for d in (first, second) for g in d.values())
     assert visits[0]["preloads"] == [] and visits[1]["preloads"] == expected, (visits, groups, cdn.assets)
     for index, assets in enumerate(cdn.assets):
         for mime in ("text/css", "text/javascript"):
             assert sum(m == mime for m, _ in assets) == 1, cdn.assets
-        fonts = sum(m == "font/ttf" for m, _ in assets)
+        fonts = sum(m in ("font/ttf", "application/x-font-ttf") for m, _ in assets)
         assert fonts == 1 or (index == 1 and fonts == 0), cdn.assets
     assert pages[-1]["prechargements"] == len(expected)
     assert pages[-2]["rendu"]["familles"]["polices"]["nombre"] >= 1
