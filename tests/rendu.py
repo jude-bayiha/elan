@@ -10,6 +10,7 @@ import time
 BUILDS = ("cdn-render-build", "cdn-render-build-control")
 CHUNKED = ("cdn-render-chunked", "cdn-render-cors", "cdn-render-blind")
 APPS = tuple("cdn-render-" + name + suffix for name in ("react", "svelte", "app") for suffix in ("", "-control"))
+APPS += ("cdn-render-graph", "cdn-render-rapid")
 MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard",
          "cdn-render-connect", "cdn-render-query", "cdn-render-referrer", *BUILDS, *CHUNKED, *APPS)
 APP = b'order.push("app");' + b' ' * 96000
@@ -19,8 +20,9 @@ def app_data(mode):
     if mode not in APPS:
         return APP
     mode = mode.removesuffix("-control")
-    if mode == "cdn-render-app":
-        return b'''const button=document.createElement("button");
+    if mode in ("cdn-render-app", "cdn-render-graph", "cdn-render-rapid"):
+        extra = b'import "./library.mjs";' if mode == "cdn-render-graph" else b""
+        return extra + b'''const button=document.createElement("button");
         button.textContent="Accueil";
         button.onclick=async()=>{button.textContent=await window.nextView()};
         document.getElementById("app").append(button);
@@ -36,6 +38,7 @@ def application(mode):
         return ""
     # React doit garder le bouton du HTML initial. Svelte le crée au montage.
     markup = "<button>Accueil</button>" if mode.startswith("cdn-render-react") else ""
+    rapid = mode == "cdn-render-rapid"
     return f'<div id="app">{markup}</div><p id="status"></p>' + """
 <script>
 const original = document.querySelector("#app button");
@@ -53,7 +56,13 @@ window.nextView = async () => {
     return "Accueil";
   }
   window.routeAt = performance.now();
-  history.pushState(null, "", "/interne?filtre=secret-test");
+  """ + ("""
+  history.pushState(null, "", "#titre");
+  history.pushState(null, "", "#/ancienne");
+  document.getElementById("status").textContent = "Vue à remplacer";
+  await new Promise(resolve => setTimeout(resolve, 95));
+  history.replaceState(null, "", "#!/interne?filtre=secret-test");
+  """ if rapid else """history.pushState(null, "", "/interne?filtre=secret-test");""") + """
   document.getElementById("status").textContent = "Chargement";
   const {prefix} = await import("/details.mjs");
   return prefix + await (await fetch("/suite")).text();
@@ -64,7 +73,8 @@ window.testRoute = async () => {
   button.click();
   for (let i = 0; i < 100 && button.textContent === "Accueil"; i++)
     await new Promise(resolve => setTimeout(resolve, 20));
-  const ok = button.textContent === "Vue 2" && location.pathname === "/interne";
+  const ok = button.textContent === "Vue 2" && """ + (
+        'location.hash.startsWith("#!/interne")' if rapid else 'location.pathname === "/interne"') + """;
   window.routeDelay = Math.round(performance.now() - window.routeAt);
   await new Promise(resolve => setTimeout(resolve, 420));
   history.replaceState(null, "", "/");
@@ -142,6 +152,8 @@ onload=async()=>{{
         return b"ok", "text/plain"
     if path == "/app.js":
         return server.app, "text/javascript"
+    if mode == "cdn-render-graph" and path == "/library.mjs":
+        return b"export const library = 1;", "application/javascript"
     if mode in APPS and path in ("/details.mjs", "/suite"):
         server.route_requests.append(path)
         time.sleep(.34 if path == "/suite" else .08)
@@ -203,11 +215,19 @@ def verify(mode, visits, pages, cdn, views):
     if mode in APPS:
         assert all(v["ready"] > 0 and v["route"] >= 400 for v in visits), visits
         control = mode.endswith("-control")
-        expected = [] if control else ["module", "style"]
+        graph = mode == "cdn-render-graph"
+        expected = [] if control else ["style"] if graph else ["module", "style"]
         assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
-        assert first["js"]["retenues"] == int(not control), first
-        assert pages[-1]["modules_anticipes"] == int(not control)
-        assert all(p["modules"] == 1 and p["controle_ms"] > 0 for p in pages[-2:])
+        assert first["js"]["retenues"] == int("module" in expected), first
+        assert pages[-1]["modules_anticipes"] == int("module" in expected)
+        assert all(p["modules"] == 1 + graph and p["controle_ms"] > 0 for p in pages[-2:]), pages[-1]["modules"]
+        if graph:
+            assert first["js"]["exclusions"].get("module_imports") == 1, first
+            assert all(sum(m == "application/javascript" for m, _ in assets) == 1 for assets in cdn.assets)
+        if mode == "cdn-render-rapid":
+            assert [v["issue"] for v in views] == ["remplacee", "stable"] * 2, views
+            assert all(not v["stable_ms"] for v in views[::2])
+            views = views[1::2]
         assert len(views) == 2, views
         for view, page in zip(views, pages[-2:]):
             assert view["schema"] == 7 and view["page"] == page["page"] and view["mode"] == page["mode"]
@@ -266,7 +286,8 @@ def verify(mode, visits, pages, cdn, views):
     assert pages[-2]["rendu"]["familles"]["polices"]["nombre"] >= 1
     for key, kind in (("css", "style"), ("polices", "font"), ("js", "module" if mode in APPS else "script")):
         assert groups[key]["anticipes"] == int(kind in expected), groups
-    assert groups["donnees"]["nombre"] and groups["js"]["nombre"] == 2 and groups["css"]["nombre"] == 1
+    assert groups["donnees"]["nombre"] and groups["js"]["nombre"] == 2 + (mode == "cdn-render-graph")
+    assert groups["css"]["nombre"] == 1
     assert pages[-1]["rendu"]["dom_ms"] and pages[-1]["rendu"]["interactif_ms"] and pages[-1]["rendu"]["html_octets"]
     return {"octets_seconde_visite": sum(size for _, size in cdn.assets[1]),
             "fichiers_seconde_visite": len(cdn.assets[1]), "anticipations": expected}
