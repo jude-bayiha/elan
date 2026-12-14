@@ -124,14 +124,20 @@ const ElanViews = (() => {
     }
 
     function mutations(view, changes) {
-      for (const change of changes) {
-        if (view.targets.size >= 32) { view.truncated = true; break; }
-        // Observer les éléments modifiés sans copier le texte de la page.
-        const node = change.addedNodes?.[0] || change.target;
-        const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-        if (!el || el === document.body || el === document.documentElement ||
-            el.closest("head,script,style,noscript,template")) continue;
-        view.targets.add(el);
+      // Les frameworks peuvent insérer un fragment dont le premier nœud est
+      // invisible. Borner aussi le travail pour les lots de nœuds ignorés.
+      let inspected = 0;
+      batch: for (const change of changes) {
+        const added = change.addedNodes;
+        for (let i = 0; i < (added.length || 1); i++) {
+          if (++inspected > 128 || view.targets.size >= 32) { view.truncated = true; break batch; }
+          const node = added[i] || change.target;
+          if (node.nodeType === Node.COMMENT_NODE) continue;
+          const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+          if (!el || el === document.body || el === document.documentElement || view.targets.has(el) ||
+              el.closest("head,script,style,noscript,template")) continue;
+          view.targets.add(el);
+        }
       }
       if (view.frame || !view.targets.size) return;
       view.frame = requestAnimationFrame(() => {
@@ -142,6 +148,7 @@ const ElanViews = (() => {
           view.last = performance.now();
           if (!view.first) view.first = view.last;
           if (!view.control && hasControl(el, visible)) view.control = view.last;
+          if (view.control) break;
         }
         view.targets.clear();
         schedule(view);

@@ -59,7 +59,10 @@ window.nextView = async () => {
   """ + ("""
   history.pushState(null, "", "#titre");
   history.pushState(null, "", "#/ancienne");
-  document.getElementById("status").textContent = "Vue à remplacer";
+  const hidden = document.createElement("div"), visible = document.createElement("p");
+  hidden.hidden = true;
+  visible.textContent = "Vue à remplacer";
+  document.body.append(hidden, visible);
   await new Promise(resolve => setTimeout(resolve, 95));
   history.replaceState(null, "", "#!/interne?filtre=secret-test");
   """ if rapid else """history.pushState(null, "", "/interne?filtre=secret-test");""") + """
