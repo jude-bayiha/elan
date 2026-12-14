@@ -22,6 +22,33 @@ python3 -m tests.firefox_demo --https --zip shared-control shared shared shared-
 
 Le mode `--zip` charge une copie du module instrumentée pour les tests, via Marionette sur une adresse locale temporaire du profil jetable. Il teste le fonctionnement sans les préférences de débogage du lanceur dédié et sans augmenter le plafond HTTP/1.1. Le ZIP à installer dans le profil habituel ne contient aucun code de test.
 
+## Rendu du document et des dépendances avec Élan 0.7
+
+Ces scénarios nécessitent aussi `fc-list` et une police TrueType système de moins de 260 ko couvrant la lettre A, par exemple Caladea. Le serveur local lit la police depuis `/usr/share/fonts`. Le dépôt ne contient aucun fichier de police.
+
+```bash
+python3 -m tests.firefox_demo --https --zip priority-html priority-script
+python3 -m tests.firefox_demo --https --zip cdn-render cdn-render-control cdn-render-private cdn-render-guard
+python3 -m tests.mesure_rendu
+```
+
+Dans les deux premiers cas, le serveur attend le début de la requête d’image puis retient la fin du HTML ou le corps du script pendant 320 ms. Le test vérifie que l’image arrive correctement et qu’aucune plage supplémentaire ne part avant la libération du document ou du script.
+
+Le [scénario de rendu](../tests/rendu.py) utilise deux origines HTTPS locales. Le serveur partage 500 000 octets/s entre les corps de réponse. Un script retarde de 550 ms la découverte d’une feuille de style et d’un script public. Chaque requête de la seconde origine attend aussi 65 ms. La page vérifie la couleur appliquée, le chargement de la police, la réponse d’un appel Fetch et l’ordre exact d’exécution des scripts. Le serveur compte les demandes de chaque fichier. Les variantes `private` et `guard` vérifient respectivement les réponses privées et le couple formé par un script avec empreinte d’intégrité et une URL de police contenant un paramètre sensible.
+
+Les [six doubles visites sur Firefox 162](../mesures/rendu-07.json) alternent l’ordre des modes sur trois séries. Chaque double visite commence dans un profil neuf. Les temps sont des médianes en millisecondes.
+
+| Mesure | Témoin | Élan actif |
+| --- | ---: | ---: |
+| Première visite, chargement initial | 1 228 | 1 253 |
+| Deuxième visite, premier affichage (FCP) | 959 | 681 |
+| Deuxième visite, fin de DOMContentLoaded | 956 | 675 |
+| Deuxième visite, fin du chargement initial | 958 | 679 |
+
+Au deuxième passage, le premier contenu apparaît 278 ms plus tôt en médiane, soit 29 % de délai en moins. Élan a anticipé le CSS et le script. Firefox a réutilisé la police en mémoire. Dans chacun des six cas, le serveur de dépendances a reçu deux demandes et servi 112 108 octets de corps de réponse, hors en-têtes et TLS. L’événement `load` peut précéder la première peinture à l’écran.
+
+La première visite ne montre aucun gain. Le faible nombre de séries et la découverte volontairement tardive des fichiers limitent la portée du résultat. Le test mesure une réduction d’attente sur cette page, sans établir d’amélioration du débit Internet ni du temps d’exécution du JavaScript. Une ressource déjà découverte tôt, en cache ou différente à la visite suivante peut rendre une anticipation inutile.
+
 ## Résultats historiques sur serveur local
 
 Ces mesures illustrent les compromis observés lors du développement. Elles ne caractérisent pas les performances de la version courante sur le Web.

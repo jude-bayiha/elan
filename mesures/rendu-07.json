@@ -6,10 +6,10 @@
     {
       "serie": 1,
       "mode": "temoin",
-      "visite_initiale_ms": 1197,
-      "premier_affichage_ms": 948,
-      "charge_ms": 928,
-      "dom_ms": 925,
+      "visite_initiale_ms": 1235,
+      "premier_affichage_ms": 940,
+      "charge_ms": 938,
+      "dom_ms": 934,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": []
@@ -17,10 +17,10 @@
     {
       "serie": 1,
       "mode": "actif",
-      "visite_initiale_ms": 1181,
-      "premier_affichage_ms": 698,
-      "charge_ms": 687,
-      "dom_ms": 683,
+      "visite_initiale_ms": 1188,
+      "premier_affichage_ms": 681,
+      "charge_ms": 679,
+      "dom_ms": 675,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [
@@ -31,10 +31,10 @@
     {
       "serie": 2,
       "mode": "actif",
-      "visite_initiale_ms": 1269,
-      "premier_affichage_ms": 696,
-      "charge_ms": 686,
-      "dom_ms": 683,
+      "visite_initiale_ms": 1335,
+      "premier_affichage_ms": 799,
+      "charge_ms": 803,
+      "dom_ms": 798,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [
@@ -45,10 +45,10 @@
     {
       "serie": 2,
       "mode": "temoin",
-      "visite_initiale_ms": 1207,
-      "premier_affichage_ms": 941,
-      "charge_ms": 927,
-      "dom_ms": 924,
+      "visite_initiale_ms": 1186,
+      "premier_affichage_ms": 959,
+      "charge_ms": 958,
+      "dom_ms": 956,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": []
@@ -56,10 +56,10 @@
     {
       "serie": 3,
       "mode": "temoin",
-      "visite_initiale_ms": 1185,
-      "premier_affichage_ms": 998,
-      "charge_ms": 986,
-      "dom_ms": 982,
+      "visite_initiale_ms": 1228,
+      "premier_affichage_ms": 1087,
+      "charge_ms": 1086,
+      "dom_ms": 1081,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": []
@@ -67,10 +67,10 @@
     {
       "serie": 3,
       "mode": "actif",
-      "visite_initiale_ms": 1198,
-      "premier_affichage_ms": 701,
-      "charge_ms": 686,
-      "dom_ms": 683,
+      "visite_initiale_ms": 1253,
+      "premier_affichage_ms": 663,
+      "charge_ms": 660,
+      "dom_ms": 654,
       "octets_seconde_visite": 112108,
       "fichiers_seconde_visite": 2,
       "anticipations": [
@@ -81,14 +81,14 @@
   ],
   "medianes": {
     "actif": {
-      "premier_affichage_ms": 698,
-      "charge_ms": 686,
-      "dom_ms": 683
+      "premier_affichage_ms": 681,
+      "charge_ms": 679,
+      "dom_ms": 675
     },
     "temoin": {
-      "premier_affichage_ms": 948,
-      "charge_ms": 928,
-      "dom_ms": 925
+      "premier_affichage_ms": 959,
+      "charge_ms": 958,
+      "dom_ms": 956
     }
   }
 }
