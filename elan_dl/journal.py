@@ -118,6 +118,7 @@ NOT_SENT = {
     "page_non_confirmee": "aucune seconde page de confirmation",
     "page_privee": "politique du document incompatible",
     "politique_inconnue": "politique du document indisponible",
+    "page_chargee": "page déjà chargée",
 }
 DEPENDENCY_SKIPS = {
     **REQUEST_SKIPS,

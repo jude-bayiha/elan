@@ -185,7 +185,7 @@ function documentPolicy(d) {
       control || d.method !== "GET" || !d.responseHeaders) return;
   const h = mapHeaders(d.responseHeaders);
   tab.stats.sharePage = d.url.startsWith("https://") && !("set-cookie" in h) && !("set-cookie2" in h) &&
-    !/\b(private|no-store)\b/i.test(h["cache-control"] || "") && !/\b(cookie|authorization)\b/i.test(h.vary || "");
+    !/\b(private|no-store)\b/i.test(h["cache-control"] || "") && !/\*|\b(cookie|authorization)\b/i.test(h.vary || "");
   tab.rulesReady?.();
 }
 browser.webRequest.onHeadersReceived.addListener(documentPolicy, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);

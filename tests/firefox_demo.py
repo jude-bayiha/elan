@@ -478,7 +478,7 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                 journal.parent.parent.mkdir(parents=True, exist_ok=True)
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
-            if mode in ("cdn-pages-delayed", "cdn-pages-unknown"):
+            if mode in ("cdn-pages-delayed", "cdn-pages-unknown", "cdn-pages-fast"):
                 # Deliver only the document's policy after the completion
                 # event, or withhold it entirely on the third document.
                 background = extension / "background.js"

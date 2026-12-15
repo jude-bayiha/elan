@@ -108,6 +108,12 @@
       outcomes.fill(firstHidden !== Infinity ? "masquee" : "economie");
       return true;
     }
+    // Policy can arrive after a fast navigation has already completed.
+    // Starting a speculative transfer at that point can only add traffic.
+    if (document.readyState === "complete") {
+      outcomes.fill("page_chargee");
+      return true;
+    }
     const seen = new Set(Array.from(document.querySelectorAll("link[href],img[src],script[src]"),
       e => e.href || e.currentSrc || e.src));
     const known = new Set(early);

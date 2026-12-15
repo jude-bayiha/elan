@@ -4,7 +4,8 @@ import json
 import time
 
 PATHS = ("cdn-pages", "cdn-pages-control", "cdn-pages-query", "cdn-pages-private",
-         "cdn-pages-miss", "cdn-pages-change", "cdn-pages-repeat", "cdn-pages-delayed", "cdn-pages-unknown")
+         "cdn-pages-miss", "cdn-pages-change", "cdn-pages-repeat", "cdn-pages-delayed", "cdn-pages-unknown",
+         "cdn-pages-vary", "cdn-pages-fast")
 REDIRECTS = ("cdn-alias", "cdn-alias-private", "cdn-alias-chain", "cdn-alias-token",
              "cdn-alias-cookie", "cdn-alias-final")
 MODES = (*PATHS, *REDIRECTS, "cdn-detached")
@@ -32,7 +33,7 @@ def html(mode, visit):
         if mode == "cdn-pages-query" and visit == 1:
             path += "?q=secret-test"
         after = f'location.replace("{path}");'
-    miss = mode == "cdn-pages-miss" and visit == 2
+    miss = mode in ("cdn-pages-miss", "cdn-pages-fast") and visit == 2
     css = mode in PATHS and not miss
     order = "begin,end" if miss else "begin,end,app" if mode == "cdn-detached" else "begin,app,end"
     # These nodes fill the old single DOM budget without any requests.
@@ -53,12 +54,12 @@ onload=()=>setTimeout(async()=>{{
     preloads:[...document.querySelectorAll('link[rel="preload"]')].map(n=>n.as).sort()
   }})}});
   {after}
-}},380);
+}},{850 if mode == "cdn-pages-fast" and visit == 2 else 380});
 </script>""".encode()
 
 
 def discover(mode, visit, cdn):
-    if mode == "cdn-pages-miss" and visit == 2:
+    if mode in ("cdn-pages-miss", "cdn-pages-fast") and visit == 2:
         return b""
     if mode == "cdn-detached":
         return (f'const node=document.createElement("script");node.crossOrigin="anonymous";'
@@ -111,9 +112,12 @@ def serve(handler):
         time.sleep(.12)
         if not (mode == "cdn-pages-private" and visit == 2):
             cache = "public, max-age=0"
+        if mode == "cdn-pages-vary" and visit == 2:
+            extra["Vary"] = "*"
         data, mime = html(mode, visit), "text/html"
     elif path == "/discover.js":
-        time.sleep(.55)
+        if mode != "cdn-pages-fast" or visit != 2:
+            time.sleep(.55)
         data, mime = discover(mode, visit, server.cdn_url), "text/javascript"
     else:
         return handler.send_error(404)
@@ -159,10 +163,15 @@ def verify(mode, results, pages, cdn, *, benchmark=False):
         assert page["navigation"]["mesuree"] and page["trafic"]["js"] >= 1, page["navigation"]
         # Server counts catch duplicate downloads even if Resource Timing hides them.
         counts = Counter(name for name, _ in assets)
-        assert counts["/app.abc01234.js"] == 1 and max(counts.values()) == 1, cdn.assets
+        fast = mode == "cdn-pages-fast" and i == 2
+        if fast:
+            assert not counts, cdn.assets
+        else:
+            assert counts["/app.abc01234.js"] == 1 and max(counts.values()) == 1, cdn.assets
         if mode in PATHS:
-            assert counts["/theme.css"] == 1 and page["trafic"]["css"] == 1, (counts, page["trafic"])
+            assert counts["/theme.css"] == page["trafic"]["css"] == int(not fast), (counts, page["trafic"])
             guard = {"cdn-pages-private": "page_privee", "cdn-pages-unknown": "politique_inconnue",
+                     "cdn-pages-vary": "page_privee", "cdn-pages-fast": "page_chargee",
                      "cdn-pages-query": "page_parametree"}.get(mode)
             if i == 2 and guard:
                 assert all(page["decisions"][k]["non_lancees"] == {guard: 1} for k in ("js", "css")), page["decisions"]
