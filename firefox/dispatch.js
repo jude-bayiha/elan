@@ -85,12 +85,19 @@ class ImageDispatch {
       // A strip of small icons rarely warrants a full round trip of
       // head start. Respect existing order if the visible set leads it.
       // Screen size is only a hint, and no resource size is predicted.
-      batch.compact = reply.thumbnails === true && high.length > 1 && !tab.busy?.();
+      const work = tab.busy?.();
+      batch.compact = reply.thumbnails === true && high.length > 1 && !work;
       if (batch.compact && live.indexOf(high[high.length - 1]) < live.indexOf(low[0])) {
         return this.release(batch);
       }
-      batch.guarded = !high.length && !!tab.busy?.();
+      batch.guarded = !high.length && !!work;
       if (!high.length && !batch.guarded) return this.release(batch);
+      // Firefox already queues images behind a blocking stylesheet.
+      // Leave one in its queue to avoid synchronized waves of idle slots.
+      if (batch.guarded && work === "stylesheet") {
+        this.send(low.shift());
+        if (!low.length) return this.release(batch);
+      }
       // Firefox may keep the visible request queued behind a script.
       // Both the visible body and actual startup work need the link.
       batch.mixed = high.length > 0 && !batch.compact && !!tab.working?.();

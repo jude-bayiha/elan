@@ -221,6 +221,22 @@ queue.releaseAll(a); await step(0);
 check(sent.join()==="1,2,3,5,4,6" && a.counts.expirees===2);
 """)
 
+    def test_stylesheet_keeps_one_native_start_and_counts_only_held_images(self):
+        self.check("""
+let work = "stylesheet";
+a.busy = () => work;
+start(a,[1,2,3,4],[0,0,0,0]); await step(12);
+check(sent.join()==="1" && a.size===3);
+queue.dependencyDone(a); await step(20);
+check(sent.join()==="1");
+work = null;
+queue.dependencyDone(a); await step(0);
+check(sent.join()==="1,2,3,4" && a.counts.differees===3 && a.counts.avec_dependance===3);
+work = "stylesheet";
+start(a,[5,6,7],[1,0,1]); await step(12);
+check(sent.length===7 && a.counts.differees===3);
+""")
+
     def test_only_real_dependencies_can_defer_offscreen_only_batch(self):
         self.check("""
 let busy=true;

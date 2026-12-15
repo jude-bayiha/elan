@@ -206,8 +206,8 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.documentRequest = d.requestId;
   const traffic = tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif",
     record, tab.stats.strategie);
-  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0, busy: () => pageBusy(tab),
-    working: () => pageBusy(tab, true),
+  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0,
+    busy: () => pendingWork(tab), working: () => !!pendingWork(tab, true),
     counts: tab.stats.ordonnancement, onBatch: counts => traffic.addBatch(counts)} : null;
   tab.redirects = new Map();
   tab.redirectOverflow = false;
@@ -239,7 +239,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   // Keep transfers that straddle the first report or a router transition.
   const data = d.type === "xmlhttprequest";
   if (tab.transfers.size < 256) tab.transfers.set(d.requestId,
-    {start: d.timeStamp, data, app: data || d.type === "script", get: d.method === "GET"});
+    {start: d.timeStamp, data, app: data || d.type === "script", style: d.type === "stylesheet", get: d.method === "GET"});
   const {stats} = tab;
   if (data || control || stats.logged || critical.has(d.requestId)) return;
   stats.critical++;
@@ -374,21 +374,26 @@ browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
 
-function pageBusy(tab, appBody = false) {
+function pendingWork(tab, appBody = false) {
   // Never wait behind a long poll or steady background activity.
-  if (tab.stats.logged && !tab.view && tab.navigatingUntil <= performance.now()) return false;
+  if (tab.stats.logged && !tab.view && tab.navigatingUntil <= performance.now()) return null;
   const since = Date.now() - (appBody ? 850 : 400);
+  let style = false;
   for (const transfer of tab.transfers.values()) {
-    if (transfer.get && transfer.start >= since && (appBody ? transfer.app : !transfer.responding)) return true;
+    if (!transfer.get || transfer.start < since) continue;
+    if (appBody) {
+      if (transfer.app) return "application";
+    } else if (transfer.style) style = true;
+    else if (!transfer.responding) return "request";
   }
-  return false;
+  return style ? "stylesheet" : null;
 }
 function responseStarted(d) {
   // The response is flowing. Let Firefox set up offscreen transfers
   // while the body arrives, and keep tracking completion for SPA metrics.
   const tab = tabs.get(d.tabId);
   const transfer = tab?.transfers?.get(d.requestId);
-  if (!transfer?.get) return;
+  if (!transfer?.get || transfer.style) return;
   transfer.responding = true;
   dispatch.dependencyDone(tab.dispatch);
 }
