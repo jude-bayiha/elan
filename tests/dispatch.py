@@ -12,7 +12,10 @@ ASSETS = {
     "style": ("/app.css", "text/css", b"body{--ready:yes}" + b" " * 32768),
     "data": ("/app.json", "application/json", b'{"ready":true}' + b" " * 32768),
 }
-CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "heavy", "route", *ASSETS)
+HEAVY = ("heavy", "open8", "full8")
+EIGHT = ("open8", "full8", "gallery8")
+CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "route", "h2", "gallery8",
+         *HEAVY, *ASSETS)
 ARMS = ("plain", "control", "active", "default")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
@@ -102,14 +105,16 @@ document.addEventListener("load", async event => {
   setTimeout(async () => {
     const canvas = document.createElement("canvas").getContext("2d");
     const valid = Array.from(document.images).every(i => {
-      canvas.drawImage(i, 0, 127, 1, 1, 0, 0, 1, 1);
-      return String(canvas.getImageData(0, 0, 1, 1).data) === "127,80,120,255";
+      const large = (count === 7 || count === 9) && i.id !== "photo" + target;
+      if(i.naturalWidth !== (large ? 1024 : 160) || i.naturalHeight !== (large ? 512 : 128)) return false;
+      canvas.drawImage(i, 0, i.naturalHeight-1, 1, 1, 0, 0, 1, 1);
+      return String(canvas.getImageData(0, 0, 1, 1).data) === (large ? "255,80,120,255" : "127,80,120,255");
     });
     const nav = performance.getEntriesByType("navigation")[0];
     const fcp = performance.getEntriesByName("first-contentful-paint")[0];
     const nodes = document.querySelectorAll("link[rel=preload],link[rel=modulepreload],link[rel=preconnect],link[rel=prefetch]");
     await fetch("/result", {method:"POST", body:JSON.stringify({
-      valid, decoded:count, hints:nodes.length, selected_ms:selected ? ms(selected) : 0,
+      valid, decoded:count, hints:nodes.length, protocol:nav.nextHopProtocol, selected_ms:selected ? ms(selected) : 0,
       ready_ms:ready ? ms(ready) : 0,
       paint_ms:fcp ? ms(fcp.startTime) : 0, largest_ms:lcp ? ms(lcp) : 0,
       ttfb_ms:ms(nav.responseStart), load_ms:ms(nav.loadEventEnd), all_ms:ms(all),
@@ -120,13 +125,15 @@ document.addEventListener("load", async event => {
 </script><body><h1>Gallery</h1>""" + ('<button disabled>Start</button>' if case in ASSETS else "") + pictures).encode()
 
 
-def configure(server, extension, png):
+def configure(server, extension, png, options):
     _, case, arm = server.scenario.split("-")
     server.case, server.arm = case, arm
-    server.count = 1 if case == "single" else 7 if case == "heavy" else 20
+    if case in EIGHT:
+        options["network.http.max-persistent-connections-per-server"] = 8
+    server.count = {"single": 1, "heavy": 7, "open8": 7, "full8": 9}.get(case, 20)
     server.hero = -1 if case in ("empty", *ASSETS) else 0 if case in ("single", "first") else server.count - 1
     server.image = png(160, 128)
-    server.background = png(1024, 512) if case == "heavy" else server.image
+    server.background = png(1024, 512) if case in HEAVY else server.image
     server.fixture = page(case, server.count, server.hero)
     server.lock = threading.Lock()
     server.starts = []
@@ -146,6 +153,8 @@ def configure(server, extension, png):
 
 def serve(handler):
     server, path = handler.server, handler.path
+    for name in ("Purpose", "Sec-Purpose", "X-Moz"):
+        assert "prefetch" not in handler.headers.get(name, "").lower()
     if server.case == "route":
         assert getattr(handler.connection, "via_fixture", False)
     mime = "text/html"
@@ -207,8 +216,9 @@ def verify(server, journal):
             assert time.monotonic() < deadline, "Missing extension startup"
             time.sleep(.04)
     server.reported.set()
-    assert server.done.wait(36 if server.case == "heavy" else 16), server.starts
+    assert server.done.wait(45 if server.case in HEAVY else 16), server.starts
     result = server.result
+    assert result["protocol"] == ("h2" if server.case == "h2" else "http/1.1"), result
     assert not server.results and server.requests == 1, (server.results, server.requests)
     assert not result["hints"] and result["valid"] and result["decoded"] == server.count, result
     asset = server.case in ASSETS
@@ -222,7 +232,7 @@ def verify(server, journal):
         assert not journal.exists()
     else:
         raw = journal.read_text()
-        assert not any(text in raw for text in ("127.0.0.1", "trial=dispatch", "fixture=private", "/p1.png"))
+        assert not any(text in raw for text in ("127.0.0.1", "dispatch.test", "trial=dispatch", "fixture=private", "/p1.png"))
         rows = [json.loads(line) for line in raw.splitlines()]
         page = [r for r in rows if r["type"] == "page"][-1]
         assert page["mode"] == ("temoin" if server.arm == "control" else "actif")
@@ -245,6 +255,8 @@ def verify(server, journal):
             assert not any(order.values()), order
         if server.case in ("empty", "unplaced", "single"):
             assert not order["differees"], order
+        if order["prioritaires"] and order["differees"] == server.count - 1:
+            assert server.starts[0][0] == server.hero, server.starts
         result["order"] = order
     return dict(mode=server.scenario, body_bytes=server.sent, requests=len(server.starts) + 1,
                 starts=[s[:2] for s in server.starts], **result)

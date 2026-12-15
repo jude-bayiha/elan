@@ -112,6 +112,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle(self):
         try:
+            if self.server.scenario.startswith("dispatch-h2-"):
+                from . import http2_fixture
+                return http2_fixture.handle(self.connection, self.server)
             super().handle()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -398,6 +401,9 @@ def tls(server, d, profile):
     subprocess.run(["certutil", "-N", "-d", db, "--empty-password"], check=True)
     subprocess.run(["certutil", "-A", "-d", db, "-n", "Test local", "-t", "C,,", "-i", ca], check=True)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    if server.scenario.startswith("dispatch-h2-"):
+        import h2  # Optional benchmark dependency. Fail before launching Firefox.
+        context.set_alpn_protocols(["h2"])
     context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
 
@@ -506,7 +512,7 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                     raise ValueError("Le test du trafic nécessite --https --zip.")
                 if mode in dispatch.MODES:
                     fixture = dispatch
-                    dispatch.configure(server, extension, png)
+                    dispatch.configure(server, extension, png, options)
                 else:
                     server.image = png(3, 3)
                     fixture = traffic if mode == "traffic" else document
