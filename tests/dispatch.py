@@ -227,6 +227,8 @@ def serve(handler):
             with server.lock:
                 server.sent += len(block)
         handler.wfile.write(block)
+    if server.case in ASSETS and path == ASSETS[server.case][0]:
+        server.asset_sent = round(1000 * (time.monotonic() - server.start))
     if path == "/result":
         server.done.set()
 
@@ -248,6 +250,9 @@ def verify(server, journal):
     assert server.sent == expected + (len(ASSETS[server.case][2]) if asset else 0)
     assert Counter(s[0] for s in server.starts) == Counter(range(-int(asset), server.count)), server.starts
     assert bool(result["ready_ms"]) == asset
+    if asset:
+        result["asset_sent_ms"] = server.asset_sent
+        result["first_image_ms"] = min(ms for i, ms, *_ in server.starts if i >= 0)
     assert all(cookie and not ranged for _, _, cookie, ranged in server.starts), server.starts
     assert bool(result["selected_ms"]) == (server.hero >= 0), result
     assert result["visible"] == THUMBNAILS.get(server.case, [server.hero] if server.hero >= 0 else [])

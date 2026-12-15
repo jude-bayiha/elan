@@ -44,6 +44,8 @@ def measure(case, group, arm):
         row["visible"] = result["visible"]
         row["first_four"] = [index for index, ms in starts[:4]]
         row["visible_starts_ms"] = [dict(starts)[i] for i in row["visible"]]
+    elif case in dispatch.ASSETS:
+        row.update(asset_sent_ms=result["asset_sent_ms"], first_image_ms=result["first_image_ms"])
     elif result["selected_ms"]:
         hero = 0 if case in ("single", "first") else result["decoded"] - 1
         row["selected_start_ms"] = dict(starts)[hero]
@@ -114,7 +116,8 @@ def main():
                   "and no image delay. stall delays the visible response for 1800 ms. No cached images or ranges. "
                   "Body bytes include the document, images and any app asset. Excludes headers, TLS and test plumbing. "
                   "first is a zero-based image index, or -1 for the app asset. first_ms and selected_start_ms "
-                  "start at document request receipt on the server. Thumbnail cases use 28 images. selected_ms "
+                  "use server time from receipt of the document request, as do asset_sent_ms and first_image_ms. "
+                  "Thumbnail cases use 28 images. selected_ms "
                   "is the last of four visible decodes. All validation and pixel checks passed.",
         "arms": {"plain": "No extension", "active": "Priority permission granted in the disposable manifest",
                  "control": "Same permission, measurement only", "default": "Unmodified ZIP, no grant"},
