@@ -32,6 +32,7 @@ Run the short checks separately. The first two use the same gallery with and wit
 python3 -m tests.firefox_demo --https --zip dispatch-last-default dispatch-last-active
 python3 -m tests.firefox_demo --https --zip dispatch-route-control dispatch-route-active
 python3 -m tests.firefox_demo --https --zip dispatch-empty-active dispatch-unplaced-active dispatch-stall-active
+python3 -m tests.firefox_demo --https --zip cdn-pages-demand cdn-pages-demand-repeat cdn-pages
 python3 -m tests.permission_cycle
 python3 -m tests.navigation_signal
 ```

@@ -681,7 +681,7 @@ const probe = setInterval(() => {
             with (extension / "background.js").open("a") as f:
                 # Only experiments explicitly exercising the old hint policy
                 # opt into learning in their disposable copy.
-                if mode in ("report", *REPEAT, *navigation.MODES):
+                if mode in ("report", *REPEAT, *navigation.MODES) and mode not in navigation.ON_DEMAND:
                     f.write('\nchangeMode("hints", []);\n')
                 f.write("""
 const target = """ + json.dumps(url) + """;

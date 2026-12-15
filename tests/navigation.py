@@ -3,7 +3,8 @@ from collections import Counter
 import json
 import time
 
-PATHS = ("cdn-pages", "cdn-pages-control", "cdn-pages-query", "cdn-pages-private",
+ON_DEMAND = ("cdn-pages-demand", "cdn-pages-demand-repeat")
+PATHS = (*ON_DEMAND, "cdn-pages", "cdn-pages-control", "cdn-pages-query", "cdn-pages-private",
          "cdn-pages-miss", "cdn-pages-change", "cdn-pages-repeat", "cdn-pages-delayed", "cdn-pages-unknown",
          "cdn-pages-vary", "cdn-pages-fast", "cdn-pages-settle", "cdn-pages-timeout")
 REDIRECTS = ("cdn-alias", "cdn-alias-private", "cdn-alias-chain", "cdn-alias-token",
@@ -28,7 +29,7 @@ def html(mode, visit):
     after = ""
     if visit + 1 < visits(mode):
         path = "/"
-        if mode in PATHS and not (mode == "cdn-pages-repeat" and not visit):
+        if mode in PATHS and mode != "cdn-pages-demand-repeat" and not (mode == "cdn-pages-repeat" and not visit):
             path = f"/section-{visit + 2}"
         if mode == "cdn-pages-query" and visit == 1:
             path += "?q=secret-test"
@@ -182,8 +183,11 @@ def verify(mode, results, pages, cdn, *, benchmark=False):
                 for family in ("js", "css"):
                     row = page["decisions"][family]
                     assert row["exclusions"].get("en_cours") == 1 and not row["retenues"], row
-            if mode == "cdn-pages-control":
+            if mode == "cdn-pages-control" or mode in ON_DEMAND:
                 assert not any(hints.values()) and not page["preconnexions"], hints
+            if mode in ON_DEMAND:
+                assert page["strategie"] == "demande" and not page["octets_retenus"]
+                assert not any(g["examinees"] or g["proposees"] for g in page["decisions"].values())
         if mode in REDIRECTS:
             js = page["decisions"]["js"]
             assert js["exclusions"].get("redirection_http") == (2 if mode == "cdn-alias-chain" else 1), js
