@@ -1,4 +1,5 @@
 """Exercise the actual optional permission checkbox in a disposable Firefox profile."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -44,12 +45,15 @@ return box ? [box.checked,box.disabled,document.getElementById('order-message').
         command("Navigate", url=f"https://127.0.0.1:{server.server_port}/warm")
         row = dispatch.verify(server, journal)
         assert bool(row["order"]["differees"]) == active, row
-        results.append(dict(grant=active, version=version, deferred=row["order"]["differees"]))
+        results.append(dict(case=server.case, grant=active, version=version, deferred=row["order"]["differees"],
+                            requests=row["requests"], body_bytes=row["body_bytes"], selected_ms=row["selected_ms"],
+                            all_ms=row["all_ms"]))
+    assert len({(r["requests"], r["body_bytes"]) for r in results}) == 1
     return results
 
 
-def main():
-    with tempfile.TemporaryDirectory() as tmp, server_for("dispatch-last-default") as server:
+def cycle(case):
+    with tempfile.TemporaryDirectory() as tmp, server_for(f"dispatch-{case}-default") as server:
         d = Path(tmp)
         profile = d / "test"
         profile.mkdir()
@@ -82,11 +86,20 @@ def main():
 
         process = launch_zip(d, extension, env, options, subprocess.DEVNULL, on_ready=run)
         try:
-            print(json.dumps(results))
+            return results
         finally:
             server.reported.set()
             process.terminate()
             process.wait(timeout=10)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stress", action="store_true",
+                        help="also grant and revoke on the eight-slot gallery and saturated galleries")
+    args = parser.parse_args()
+    for case in ("last", "gallery8", *dispatch.HEAVY) if args.stress else ("last",):
+        print(json.dumps(cycle(case)), flush=True)
 
 
 if __name__ == "__main__":
