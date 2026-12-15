@@ -116,6 +116,8 @@ NOT_SENT = {
     "module_indisponible": "préchargement de module indisponible",
     "budget_commun": "budget interpages dépassé",
     "page_non_confirmee": "aucune seconde page de confirmation",
+    "page_privee": "politique du document incompatible",
+    "politique_inconnue": "politique du document indisponible",
 }
 DEPENDENCY_SKIPS = {
     **REQUEST_SKIPS,

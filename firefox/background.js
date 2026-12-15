@@ -153,6 +153,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.layoutTimer = null;
   const previous = tab.stats;
   tab.stats = fresh(true);
+  tab.documentRequest = d.requestId;
   tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif", record);
   tab.redirects = new Map();
   tab.redirectOverflow = false;
@@ -178,14 +179,16 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tabs.get(d.tabId)?.traffic?.add(d.type);
 }, {urls: http});
 
-browser.webRequest.onHeadersReceived.addListener(d => {
-  const item = critical.get(d.requestId);
-  if (!item?.html || d.statusCode !== 200 || control || d.method !== "GET" || !d.responseHeaders) return;
+function documentPolicy(d) {
+  const tab = tabs.get(d.tabId);
+  if (!tab || tab.documentRequest !== d.requestId || tab.stats.logged || d.statusCode !== 200 ||
+      control || d.method !== "GET" || !d.responseHeaders) return;
   const h = mapHeaders(d.responseHeaders);
-  item.stats.sharePage = d.url.startsWith("https://") && !("set-cookie" in h) && !("set-cookie2" in h) &&
+  tab.stats.sharePage = d.url.startsWith("https://") && !("set-cookie" in h) && !("set-cookie2" in h) &&
     !/\b(private|no-store)\b/i.test(h["cache-control"] || "") && !/\b(cookie|authorization)\b/i.test(h.vary || "");
-  tabs.get(d.tabId)?.rulesReady?.();
-}, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);
+  tab.rulesReady?.();
+}
+browser.webRequest.onHeadersReceived.addListener(documentPolicy, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);
 
 // Firefox can deliver document_start before the nonblocking network event.
 // Each navigation belongs to one document, even on reload.
@@ -197,13 +200,13 @@ function startPage(id, url, msg) {
     tab.stats.saveData = msg.saveData;
     const key = url.search || url.username || url.password ? "" : url.origin + url.pathname;
     // Firefox delivers nonblocking headers and document_start on
-    // different queues. Only cross-path evidence needs these headers.
-    // Never block the page. Missing metadata fails closed after 80 ms.
-    if (key && !control && tab.learned.some(f => f.shareable) && tab.site === url.origin &&
+    // different queues. Wait only when a confirmed shared file could
+    // actually be sent. The browser never waits for our planning step.
+    if (key && key !== tab.key && !control && tab.learned.some(f => f.common) && tab.site === url.origin &&
         tab.stats.sharePage === undefined && !msg.hidden && !msg.saveData) {
       const stats = tab.stats;
       return new Promise(resolve => {
-        const timer = setTimeout(finish, 80);
+        const timer = setTimeout(finish, 500);
         function finish(valid = true) {
           clearTimeout(timer);
           tab.rulesReady = null;
@@ -218,11 +221,14 @@ function startPage(id, url, msg) {
     const sameSite = tab.site === url.origin && Date.now() < tab.expires;
     const changed = sameSite && tab.key !== key;
     const stop = !key ? "page_parametree" : Date.now() >= tab.expires ? "expiration" :
-      !sameSite || (changed && !tab.stats.sharePage) ? "chemin_change" :
-      msg.hidden ? "masquee" : msg.saveData ? "economie" : null;
+      !sameSite ? "chemin_change" : msg.hidden ? "masquee" : msg.saveData ? "economie" :
+      changed && !tab.stats.sharePage ? (tab.stats.sharePage === false ? "page_privee" : "politique_inconnue") : null;
     const across = !stop && changed ? ElanPolicy.across(tab.learned) : null;
     if (!control) ElanChoices.proposals(tab.stats, tab.learned, stop, across);
-    tab.evidence = stop || control || !tab.stats.sharePage ? [] : tab.learned.filter(item => item.shareable);
+    // Evidence is used only at learn time, when both policies have to
+    // be known. A late header must not erase the preceding observation.
+    tab.evidence = !key || !sameSite || control || msg.hidden || msg.saveData ? [] :
+      tab.learned.filter(item => item.shareable);
     tab.changed = changed;
     if (stop || changed) tab.fonts.clear();
     const previous = stop || control ? [] : (across ? [...across] : tab.learned).map(
