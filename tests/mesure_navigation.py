@@ -28,7 +28,8 @@ def run(mode, pair):
         "early_hints": event["anticipation"]["avant_html"],
         "matched_shared_files": event["anticipation"]["communs_retrouves"],
     }
-    print(pair, row["mode"], row["fcp_ms"], row["load_ms"], file=sys.stderr, flush=True)
+    # Keep full samples available for diagnosis if a later run is interrupted.
+    print(json.dumps(row), file=sys.stderr, flush=True)
     return row
 
 
