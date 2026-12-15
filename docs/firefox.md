@@ -71,6 +71,18 @@ For comparisons, visit one path twice or follow the same three-page route in one
 
 Run `./elan --stats` for the path, medians, 90th percentiles, sample sizes, bytes and fallback reasons. Disable logging before running `./elan --effacer-journal` to delete both files and keep them absent.
 
+### How much can faster rendering help?
+
+The CLI shows **plafond théorique médian** separately for each mode. For each foreground page, it divides first contentful paint (FCP) by the time to the first byte (TTFB). The result is the upper bound on the speedup from eliminating every millisecond *after* the first byte while keeping the start of the response fixed. The CLI takes the median of the individual ratios. It also counts pages where that bound reaches 10×. Only pairs with `0 < ttfb_ms <= fcp_ms` and a known foreground state qualify. The line is absent without usable pairs.
+
+A page with 1,200 ms to the first byte and a 2,400 ms FCP has a 2× ceiling under that assumption. For a 10× target, first paint would have to occur by 240 ms. Work before the first byte would have to change too. This calculation estimates headroom. Use paired trials to measure actual gains.
+
+### How reports stay up to date
+
+The first **Bilan** on a native connection reads and validates both log files. The helper keeps aggregate counts, numeric samples for exact quantiles, random document keys for distinct view counts and SHA-256 digests in memory. Each later request checks permissions, rereads both files under the existing lock and verifies the previous file and the known prefix of the current one. With an unchanged prefix ending on a complete line, it parses only appended records. Rotation, edits, truncation and partial final lines trigger a rebuild when needed. No additional file is written. The state lasts for the connection. Each `./elan --stats` invocation starts fresh.
+
+### Stored records
+
 The engine writes one JSON object per line to `~/.local/state/io.elan.Download/navigation.jsonl`, using `$XDG_STATE_HOME/io.elan.Download/` instead when the variable is absolute. Directory permissions are 0700 and file permissions 0600. Before a new line would exceed 2 MiB, the current file replaces `navigation.1.jsonl`. Files persist after Firefox exits and stay local.
 
 Each line includes a schema version, UTC timestamp and event type. A random `page` key connects views and attempts to one document load. Records omit URLs, domains, titles, tab IDs, cookies, ETags and content. Timing and volume data are still personal. Keep raw logs private.

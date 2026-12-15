@@ -27,6 +27,8 @@ The installer adds per-user launchers and a native messaging host. The last comm
 5. Navigate within an application without reloading the document. **Vues** (views) shows the first visible change, estimated stability and network activity.
 6. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. Use **Bilan** (summary) or `./elan --stats` to compare timings and unused bytes.
 
+The [first paint diagnostic](docs/firefox.md#how-much-can-faster-rendering-help) in `./elan --stats` estimates how much faster each visible page could paint if the time to its first byte stayed the same. Run it locally without sharing your logs.
+
 ## How it works
 
 On a page with twenty photos, only two may be visible. The [scheduler](firefox/scheduler.js) gives those two priority when another request might help. Firefox continues the original download while the [local engine](elan_dl/browser_host.py) checks the byte ranges. A successful assembly tells you that Firefox used some parallel data. Compare elapsed times to see whether that helped.

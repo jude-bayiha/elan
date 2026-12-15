@@ -10,6 +10,7 @@
 - [x] Separate in-page transitions from initial loads. Count modules, data calls and visible controls without logging paths or interactions.
 - [x] Verify button responses after hydration or mounting in the [test applications](docs/benchmarks.md#react-and-svelte).
 - [x] Count HTTP(S) starts throughout a document's lifetime, distinguish redirect outcomes and separate DOM and network truncation.
+- [x] Estimate the upper bound on first paint gains at fixed TTFB using [paired foreground measurements](docs/firefox.md#how-much-can-faster-rendering-help).
 - [x] Test data calls that start before a URL change, including responses that overlap the transition.
 - [ ] Study views that retain the same URL and false positives on continuously updating pages.
 - [ ] Separate script transfer and execution time on a test page. Vary one delay at a time.
