@@ -227,9 +227,21 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   badge(d.tabId, control ? "T" : "");
 }, {urls: http, types: ["main_frame"]});
 
+// One browser event feeds the traffic, critical resource and SPA
+// counters. Avoid serializing the same script request three times.
 browser.webRequest.onBeforeRequest.addListener(d => {
   if (!enabled || d.incognito || d.tabId < 0 || d.type === "main_frame") return;
-  tabs.get(d.tabId)?.traffic?.add(d.type);
+  const tab = tabs.get(d.tabId);
+  if (!tab?.stats.observed) return;
+  tab.traffic.add(d.type);
+  if (d.frameId !== 0 || !dynamic.types.includes(d.type)) return;
+  // Keep transfers that straddle the first report or a router transition.
+  const data = d.type === "xmlhttprequest";
+  if (tab.transfers.size < 256) tab.transfers.set(d.requestId, {start: d.timeStamp, data, get: d.method === "GET"});
+  const {stats} = tab;
+  if (data || control || stats.logged || critical.has(d.requestId)) return;
+  stats.critical++;
+  critical.set(d.requestId, hints ? ElanChoices.begin(d, stats, tab.redirects) : {stats, tabId: d.tabId});
 }, {urls: http});
 
 function documentPolicy(d) {
@@ -316,13 +328,14 @@ function skip(stats, reason) {
 }
 
 // HTML, scripts, CSS and fonts pass through without content filtering.
-const renderScope = {urls: http, types: ["main_frame", ...dependencies.types]};
+const renderScope = {urls: http, types: ["main_frame", ...dynamic.types]};
 browser.webRequest.onResponseStarted.addListener(d => {
   const item = critical.get(d.requestId);
   if (item?.html) item.firstByte = item.stats.htmlStart = d.timeStamp;
 }, {urls: http, types: ["main_frame"]});
 
 function finishCritical(d) {
+  if (d.type !== "main_frame") endTransfer(d);
   const item = critical.get(d.requestId);
   if (!item) return;
   critical.delete(d.requestId);
@@ -337,13 +350,6 @@ function finishCritical(d) {
   }
   scheduler.wake();
 }
-browser.webRequest.onBeforeRequest.addListener(d => {
-  const tab = tabs.get(d.tabId), stats = tab?.stats;
-  if (!enabled || control || d.incognito || d.frameId !== 0 || !stats?.observed || stats.logged ||
-      critical.has(d.requestId)) return;
-  stats.critical++;
-  critical.set(d.requestId, hints ? ElanChoices.begin(d, stats, tab.redirects) : {stats, tabId: d.tabId});
-}, dependencies);
 function dependencyHeaders(d) {
   ElanChoices.request(critical.get(d.requestId), d);
 }
@@ -366,14 +372,6 @@ browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
 
-// Include requests which straddle the initial report or start just
-// before a client-side transition. Keep timing and scheduling flags.
-browser.webRequest.onBeforeRequest.addListener(d => {
-  const tab = tabs.get(d.tabId);
-  if (!enabled || !tab?.stats.observed || d.frameId !== 0 || d.incognito) return;
-  if (tab.transfers.size < 256) tab.transfers.set(d.requestId,
-    {start: d.timeStamp, data: d.type === "xmlhttprequest", get: d.method === "GET"});
-}, dynamic);
 function pageBusy(tab) {
   // Never wait behind a long poll or steady background activity.
   if (tab.stats.logged && !tab.view && tab.navigatingUntil <= performance.now()) return false;
@@ -400,9 +398,6 @@ function endTransfer(d) {
   dispatch.dependencyDone(tab.dispatch);
   if (tab.view) scheduler.wake();
 }
-browser.webRequest.onCompleted.addListener(endTransfer, dynamic);
-browser.webRequest.onErrorOccurred.addListener(endTransfer, dynamic);
-browser.webRequest.onBeforeRedirect.addListener(endTransfer, dynamic);
 
 function inFlight(tab) {
   for (const {start, data} of tab.transfers.values()) if (start >= tab.view.epoch - (data ? 750 : 16)) return true;
