@@ -84,12 +84,16 @@ const ElanPolicy = (() => {
     if (reasons.length) return {reasons, refresh};
     // Keep only the accepted content type. Discard session headers.
     const accept = headers.find(h => h.name.toLowerCase() === "accept")?.value || "";
-    const safe = accept.length <= 512 && accept.split(",").every(v =>
-      /^(?:image\/(?:avif|jxl|webp|apng|png|gif|jpeg|svg\+xml|\*)|\*\/\*)(?:\s*;\s*q=(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?$/i.test(v.trim()));
+    const safe = accept.length <= 512 && accept.split(",").every(v => {
+      const match = /^([^; ]+)(?:\s*;\s*q=(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?$/i.exec(v.trim());
+      return match && (match[1] === "*/*" || (image
+        ? /^image\/(?:avif|jxl|webp|apng|png|gif|jpeg|svg\+xml|\*)$/i.test(match[1])
+        : /^(?:text\/(?:css|javascript)|application\/javascript|font\/(?:woff2?|ttf|otf))$/i.test(match[1])));
+    });
     return {reasons, refresh, extendedQuery, accept: safe ? accept : ""};
   }
 
-  function cache(h, partial = false) {
+  function cache(h, partial = false, allowOrigin = false) {
     if ("set-cookie" in h || "set-cookie2" in h) return "cookie_reponse";
     if (/^attachment\b/i.test(h["content-disposition"] || "")) return "piece_jointe";
     const cc = h["cache-control"] || "";
@@ -100,7 +104,7 @@ const ElanPolicy = (() => {
       return "cache_non_public";
     }
     const vary = (h.vary || "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
-    if (vary.some(s => !["accept", "accept-encoding"].includes(s))) return "variation";
+    if (vary.some(s => !["accept", "accept-encoding"].includes(s) && !(allowOrigin && s === "origin"))) return "variation";
     return null;
   }
 
@@ -123,11 +127,14 @@ const ElanPolicy = (() => {
   // Process only complete responses for the main document.
   // An origin may qualify for preconnection without qualifying for preload.
   function dependency(as, source, h) {
-    const reason = cache(h);
+    const other = source.external, isPublic = explicit(h);
+    // Identical document origin and anonymous CORS are checked again
+    // before reuse. Image range requests never receive this exception.
+    const variesOrigin = (h.vary || "").split(",").some(v => v.trim().toLowerCase() === "origin");
+    const reason = cache(h, false, other && isPublic && !sharing(h));
     if (reason) return {reason};
     if (source.refresh) return {reason: "revalidation"};
     if ("content-range" in h) return {reason: "plage_inattendue"};
-    const other = source.external, isPublic = explicit(h);
     if (!other && (as !== "style" || source.extendedQuery)) return {reason: "meme_origine"};
     if ((as !== "style" || source.extendedQuery || varies(h)) && !isPublic) return {reason: "public_absent"};
     if (varies(h) && !source.accept) return {reason: "accept_incompatible"};
@@ -147,7 +154,39 @@ const ElanPolicy = (() => {
     if (!measured && (!Number.isSafeInteger(total) || total <= 0)) return {reason: "taille_inconnue"};
     return {item: {url: source.url, origin: source.origin, as, total: measured ? 0 : total,
       external: other, share: !blocked, explicit: isPublic, measured,
-      added: !!(legacyFont || measured || source.buildVersion)}};
+      added: !!(legacyFont || measured || source.buildVersion || variesOrigin)}};
+  }
+
+  // Strict path grammar for the wider reuse rules. Never use a path from
+  // a download handler or a signed query as evidence for another page.
+  function staticFile(u, as) {
+    if (!u || u.protocol !== "https:" || u.username || u.password || u.hash ||
+        u.href.length > 512 || query(u.search, false) || !/^\/[a-z0-9._/-]+$/i.test(u.pathname)) return false;
+    if (u.pathname.split("/").some(p => sensitive.test(p) || p.length > 100)) return false;
+    return (as === "style" && /\.css$/i.test(u.pathname)) ||
+      (as === "script" && /\.m?js$/i.test(u.pathname)) ||
+      (as === "font" && /\.(?:woff2?|ttf|otf)$/i.test(u.pathname));
+  }
+
+  // Confirmed by consecutive complete pages, with at least two distinct
+  // paths. A missed prediction or any change of file identity breaks the run.
+  function confirm(files, evidence, changed) {
+    for (const file of files) {
+      file.common = !!file.shareable && evidence.some(old => old.shareable && (changed || old.common) &&
+        old.url === file.url && old.as === file.as && old.module === file.module &&
+        old.total === file.total && old.target === file.target);
+    }
+  }
+
+  function across(files) {
+    const selected = new Set();
+    let remaining = 128 * 1024;
+    for (const file of files) {
+      if (!file.common || !file.shareable || file.total > remaining || selected.size === 2) continue;
+      selected.add(file);
+      remaining -= file.total;
+    }
+    return selected;
   }
 
   // Track other obstacles even when cross-origin sharing is missing.
@@ -198,12 +237,14 @@ const ElanPolicy = (() => {
       if (!item || node.as !== item.as || duplicates.has(item.url)) continue;
       if (node.reason) { decide(item, node.reason); continue; }
       const origin = item.origin;
+      const safe = item.external && item.explicit && item.share && node.anonymous && item.as !== "image";
       if (item.external && origins.size < 2 && !origins.has(origin)) {
-        origins.set(origin, {origin, anonymous: node.anonymous});
+        origins.set(origin, {origin, anonymous: node.anonymous, safe, detached: false});
       }
       if (!item.share) { decide(item, "partage_absent"); continue; }
       if (item.external && !node.anonymous) { decide(item, "anonyme_absent"); continue; }
-      if (node.module && (item.as !== "script" || !item.external || !item.explicit || !moduleVersion(item.url))) {
+      if (node.module && (item.as !== "script" || !item.external || !item.explicit ||
+                          !moduleVersion(item.url) || (item.target && !moduleVersion(item.target)))) {
         decide(item, "module_version"); continue;
       }
       if (item.url.includes("?") && !(item.external && node.anonymous && item.explicit)) {
@@ -226,11 +267,21 @@ const ElanPolicy = (() => {
         decide(item, "budget");
         continue;
       }
-      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous,
+      files.set(item.url, {url: item.url, as: item.as, anonymous: node.anonymous, total, target: item.target,
+        shareable: !!(safe && item.static && (item.as === "style" ||
+          (item.as === "script" && moduleVersion(item.url) && (!item.target || moduleVersion(item.target))))),
         added: !!item.added || !!node.module, module: !!node.module});
       decide(item, null);
       selected.add(item.as);
       budget -= total;
+    }
+    // A detached public resource proves that an origin may be useful.
+    // Its URL is never promoted to a preload without a matching element.
+    if (hasPageKey && !truncated) for (const item of candidates) {
+      if (origins.size >= 2) break;
+      if (!item.detached || !item.static || !item.share || !item.external || !item.explicit ||
+          item.as === "image" || appeared.has(item.url) || duplicates.has(item.url) || origins.has(item.origin)) continue;
+      origins.set(item.origin, {origin: item.origin, anonymous: true, safe: true, detached: true});
     }
     // Simulate twice the budget without sending extra requests.
     // Preserve the actual selections and the three-file limit.
@@ -249,5 +300,6 @@ const ElanPolicy = (() => {
     return {stats, fonts, origins: [...origins.values()], files: [...files.values()]};
   }
 
-  return {query, buildVersion, moduleVersion, request, cache, explicit, varies, sharing, dependency, segmentation, predict};
+  return {query, buildVersion, moduleVersion, request, cache, explicit, varies, sharing, dependency,
+    segmentation, predict, staticFile, confirm, across};
 })();

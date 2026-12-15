@@ -82,6 +82,77 @@ check(p.sharing({...cors,"access-control-allow-credentials":"true"}),"partage_id
 check(p.sharing({...cors,"cross-origin-resource-policy":"same-site"}),"politique_origine");
 """)
 
+    def test_public_vary_requires_the_same_origin_partition(self):
+        self.check("""
+const file = {href:"https://cdn.invalid/main.css",pathname:"/main.css",protocol:"https:",search:""};
+const accept = "text/css,*/*;q=0.1";
+check(p.request(file,true,false,[{name:"Accept",value:accept}]).accept,accept);
+check(p.request(file,true,true,[{name:"Accept",value:accept}]).accept,"");
+const headers = {"cache-control":"public","access-control-allow-origin":"*",vary:"Origin, Accept",
+  "content-length":"4900","content-type":"text/css"};
+const source = {url:file.href,origin:"https://cdn.invalid",external:true,accept:true};
+const css = (h={},s={})=>p.dependency("style",{...source,...s},{...headers,...h});
+check(css().item.total,4900);
+check(css().item.added,true);
+check(p.cache(headers),"variation");
+check(css({}, {external:false}).reason,"variation");
+check(css({}, {accept:false}).reason,"accept_incompatible");
+for (const h of [{vary:"Origin,Cookie"},{"access-control-allow-origin":"https://other.invalid"},
+                 {"cache-control":"max-age=60"},{"access-control-allow-credentials":"true"}]) {
+  check(css(h).reason,"variation");
+}
+check(p.staticFile(file,"style"),true);
+for (const path of ["/secret/thing.css","/dir/%2F.css","/auth=a/main.css","/main.js","/download"]) {
+  check(p.staticFile({...file,pathname:path},"style"),false);
+}
+for (const change of [{search:"?jwt=123"},{hash:"#x"},{password:"x"},{protocol:"http:"}]) {
+  check(p.staticFile({...file,...change},"style"),false);
+}
+""")
+
+    def test_common_files_require_independent_evidence_and_fit_the_shared_budget(self):
+        self.check("""
+const files = (n=45000) => ["a.css","b.css","b.0f123456.js"].map((name,i) => ({
+  total:n, url:"https://cdn.invalid/" + name, origin:"https://cdn.invalid",
+  as:i===2?"script":"style", anonymous:true, explicit:true, external:true, static:true, share:true, late:true
+}));
+function plan(items=files()) { return p.predict(items,items,true,new Set()).files; }
+const first=plan(), second=plan(), third=plan();
+p.confirm(first,[],true);
+p.confirm(second,first,false);
+check(p.across(second).size,0);
+p.confirm(second,first,true);
+check(p.across(second).size,2);
+p.confirm(third,second,false);
+check(p.across(third).size,2);
+for(const diff of [{total:55000},{module:true},{target:"/different.css"},{url:"https://cdn.invalid/new.css"}]) {
+  const changed=plan().map(f=>({...f,...diff}));
+  p.confirm(changed,third,true);
+  check(p.across(changed).size,0);
+}
+const large=plan(files(71000));
+p.confirm(large,plan(files(71000)),true);
+check(p.across(large).size,1);
+const unsafe=plan([{...files()[0],explicit:false},{...files()[0],url:"https://cdn.invalid/a.js",as:"script"}]);
+p.confirm(unsafe,unsafe,true);
+check(p.across(unsafe).size,0);
+p.confirm(third,[],true);
+check(p.across(third).size,0);
+""")
+
+    def test_anonymous_origin_without_a_script_element_never_preloads(self):
+        self.check("""
+const src = {as:"script", url:"https://cdn.invalid/asset.js", origin:"https://cdn.invalid",
+  static:true, detached:true, share:true, explicit:true, external:true, total:20};
+const run=(s={},key=true,cut=false)=>p.predict([{...src,...s}],[],key,new Set(),()=>{},cut);
+check(run().files,[]);
+check(run().origins,[{origin:src.origin,anonymous:true,safe:true,detached:true}]);
+for (const change of [{static:false},{share:false},{external:false},{explicit:false},{detached:false}])
+  check(run(change).origins,[]);
+check(run({},false).origins,[]);
+check(run({},true,true).origins,[]);
+""")
+
     def test_boundaries_and_validators(self):
         self.check("""
 const h={"accept-ranges":"bytes",etag:'"file"'};
