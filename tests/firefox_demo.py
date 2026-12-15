@@ -207,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = gallery_page(self.server.count, self.server.visible)
             if scenario == "versioned":
                 data = data.replace(b'/image.png"', b'/image.png?v=20261214"')
+            if scenario == "responsive":
+                data = data.replace(b'src="/image.png"', b'src="/unused.png" srcset="/image.png 1x"')
             if scenario == "cookies-signed":
                 data = data.replace(b'/image.png"', b'/image.png?token=secret-test"')
             if scenario.startswith("cdn-"):
@@ -840,7 +842,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                             "cdn-parallel": "assemble", "cdn-size": "assemble", "cdn-veto": "partage",
                             "cdn-transform": "assemble", "cdn-vary": "assemble", "versioned": "assemble", "cdn-refresh": "assemble",
                             "medium": "assemble", "medium-fast": "rapide", "cdn-change-policy": "representation",
-                            "wrong": "plage", "ignore": "statut", "changed": "version"}
+                            "wrong": "plage", "ignore": "statut", "changed": "version", "responsive": "assemble"}
                 if mode in expected:
                     assert len(images) == 1 and images[0]["issue"] == expected[mode], events
                     image = images[0]
@@ -951,7 +953,8 @@ def main():
             assert not result["ranges"], result
         else:
             assert len(result["ranges"]) == 1, result
-            assert result["stats"][0]["split"] == int(mode in (*PRIORITY, "parallel", "nolog", "blocked", "report", "medium", "versioned")), result
+            assert result["stats"][0]["split"] == int(mode in (
+                *PRIORITY, "parallel", "nolog", "blocked", "report", "medium", "versioned", "responsive")), result
             if mode == "parallel":
                 stats = result["stats"][0]
                 assert stats["connected"] and stats["load"] > 0 and stats["total"] > 0, result

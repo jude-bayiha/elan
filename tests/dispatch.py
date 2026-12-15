@@ -13,9 +13,9 @@ ASSETS = {
     "data": ("/app.json", "application/json", b'{"ready":true}' + b" " * 32768),
 }
 HEAVY = ("heavy", "open8", "full8")
-EIGHT = ("open8", "full8", "gallery8")
+EIGHT = ("open8", "full8", "gallery8", "responsive8")
 CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "route", "h2", "gallery8",
-         *HEAVY, *ASSETS)
+         "responsive8", *HEAVY, *ASSETS)
 ARMS = ("plain", "control", "active", "default")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
@@ -68,7 +68,17 @@ def page(case, count, hero):
         position = f'width="160" height="128" style="position:absolute;top:{top}px;left:8px"'
         if case == "unplaced" and i != hero:
             position = 'style="display:none"'
-        markup.append(f'<img id="photo{i}" loading="eager" src="/p{i}.png?fixture=private" {position}>')
+        url = f"/p{i}.png?fixture=private"
+        if case == "responsive8":
+            # The fallback and the mismatched media branch must never reach the server.
+            tag = f'<img id="photo{i}" loading="eager" src="/unused.png" {position}'
+            if i % 2:
+                markup.append(tag + f' srcset="{url} 1x">')
+            else:
+                markup.append('<picture><source media="(max-width: 1px)" srcset="/unused.png">'
+                              f'<source srcset="{url}">{tag}></picture>')
+        else:
+            markup.append(f'<img id="photo{i}" loading="eager" src="{url}" {position}>')
     pictures = "".join(markup)
     if case in ASSETS:
         pictures += {
@@ -244,6 +254,10 @@ def verify(server, journal):
         if server.arm == "active" and server.case != "dynamic":
             assert page["exclusions"] == {"cookie": server.count}, page["exclusions"]
         order = page["ordonnancement"]
+        if server.case == "responsive8":
+            assert page["trafic"]["images"] == server.count
+            if server.arm == "active":
+                assert order["examinees"] > 0, order
         if server.case == "dynamic":
             assert not any(order.values()), order
             late = [r for r in rows if r["type"] == "activite" and r["page"] == page["page"]]

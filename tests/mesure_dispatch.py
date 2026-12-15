@@ -17,7 +17,8 @@ from .firefox_demo import ROOT, sample
 PRIMARY = ("open8", "heavy", "full8", "gallery8", "last", "h2", "script", "data", "style", "dynamic",
            "first", "single", "fast", "stall")
 THREE_ARMS = ("gallery8", "last", "h2", "script", "data", "style", "dynamic")
-CHECKS = ("last-default", "empty-active", "unplaced-active", "route-active", "route-control")
+CHECKS = ("last-default", "empty-active", "unplaced-active", "route-active", "route-control",
+          "responsive8-active", "responsive8-control")
 METRICS = ("ttfb_ms", "paint_ms", "selected_ms", "largest_ms", "ready_ms", "all_ms", "load_ms")
 
 

@@ -36,7 +36,9 @@ const waiting = [];
 let starting = true;
 const http = ["https://*/*", "http://*/*"];
 const dependencies = {urls: http, types: ["stylesheet", "font", "script"]};
-const scope = {urls: http, types: ["image"]};
+// Firefox labels candidates it chose from picture/srcset as imageset.
+// Only the actual request goes through routing and eligibility checks.
+const scope = {urls: http, types: ["image", "imageset"]};
 const dispatch = new ImageDispatch({layout(tab, urls) {
   return browser.tabs.sendMessage(tab.id, {op: "dispatch", page: tab.page, urls}, {frameId: 0});
 }});
@@ -481,7 +483,7 @@ browser.webRequest.onBeforeSendHeaders.addListener(d => {
 
 function forget(d, reason) {
   dispatch.finish(d.requestId);
-  if (d.type === "image") skip(pending.get(d.requestId)?.stats, reason);
+  skip(pending.get(d.requestId)?.stats, reason);
   pending.delete(d.requestId);
 }
 browser.webRequest.onCompleted.addListener(d => forget(d, d.fromCache ? "cache" : "statut"), scope);
@@ -512,7 +514,8 @@ function inspectResponse(d) {
   const total = Number(h["content-length"]);
   const external = original.external;
   const sharing = external && ElanPolicy.sharing(h);
-  if (hints && !original.refresh && Number.isSafeInteger(total) && total > 0 && !stats.logged && tab.candidates.length < 64) {
+  if (hints && d.type === "image" && !original.refresh && Number.isSafeInteger(total) &&
+      total > 0 && !stats.logged && tab.candidates.length < 64) {
     tab.candidates.push({url: d.url, origin: original.origin, external, share: !sharing, explicit, total, as: "image"});
   }
   const reasons = ElanPolicy.segmentation(total, h);
