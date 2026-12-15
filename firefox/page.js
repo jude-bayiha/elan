@@ -82,7 +82,8 @@
       for (const node of document.querySelectorAll('link[rel~="preconnect"][href]')) {
         try { known.add(new URL(node.href).origin); } catch (_) {}
       }
-      return Promise.resolve(msg.origins.slice(0, 2).filter(origin => !known.has(origin) && preconnect(origin, true)));
+      const origins = msg.origins.slice(0, 2).filter(origin => !known.has(origin) && preconnect(origin, true));
+      return Promise.resolve({origins, stamp: performance.timeOrigin + performance.now()});
     }
     if (msg.op !== "layout") return;
     const wanted = new Set(msg.urls);
@@ -264,7 +265,9 @@
     const sum = files => files.reduce((n, item) => n + item.total, 0);
     const anticipation = {communs: common.length, communs_retrouves: common.filter(f => matches.has(f.url)).length,
       octets_communs: sum(common), octets_sans_correspondance: sum(launched.filter(f => !matches.has(f.url))),
-      rediriges: launched.filter(f => f.target).length, avant_html: early.length, origines_retrouvees: seenOrigins.size};
+      rediriges: launched.filter(f => f.redirected).length,
+      avant_html: start.preparedAt && start.preparedAt < performance.timeOrigin + nav?.responseStart ? early.length : 0,
+      origines_retrouvees: seenOrigins.size};
     const observed = await browser.runtime.sendMessage({op: "loaded", page, connections: connections.size,
       preloads: requested.size, anticipation, reused: matches.size, ...ElanRender.navigation(nav),
       modules, modules_anticipes: modulesSent, controle_ms: firstHidden === Infinity ? initialControl() : 0,

@@ -104,6 +104,7 @@ function badge(tabId, label) {
 browser.browserAction.setBadgeBackgroundColor({color: "#006c66"});
 function leavePage(id) {
   const tab = tabs.get(id);
+  tab?.rulesReady?.(false);
   tab?.traffic?.flush();
   if (tab && !tab.stats.logged) forgetHints(tab);
   scheduler.cancel(id, "navigation");
@@ -139,8 +140,9 @@ function prepareOrigins(tab, previous, d) {
   const stats = tab.stats;
   browser.tabs.sendMessage(d.tabId, {op: "prepare", page: previous.page, origins}, {frameId: 0})
     .then(result => {
-      if (tab.stats !== stats || stats.claimed || !Array.isArray(result) || Date.now() >= tab.expires) return;
-      tab.early = origins.filter(origin => result.includes(origin));
+      if (tab.stats !== stats || stats.claimed || !Array.isArray(result?.origins) || Date.now() >= tab.expires) return;
+      tab.early = origins.filter(origin => result.origins.includes(origin));
+      tab.preparedAt = result.stamp;
     }).catch(() => {});
 }
 
@@ -155,6 +157,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.redirects = new Map();
   tab.redirectOverflow = false;
   tab.early = [];
+  tab.preparedAt = 0;
   prepareOrigins(tab, previous, d);
   tab.transfers = new Map();
   tab.view = null;
@@ -181,6 +184,7 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   const h = mapHeaders(d.responseHeaders);
   item.stats.sharePage = d.url.startsWith("https://") && !("set-cookie" in h) && !("set-cookie2" in h) &&
     !/\b(private|no-store)\b/i.test(h["cache-control"] || "") && !/\b(cookie|authorization)\b/i.test(h.vary || "");
+  tabs.get(d.tabId)?.rulesReady?.();
 }, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);
 
 // Firefox can deliver document_start before the nonblocking network event.
@@ -192,6 +196,25 @@ function startPage(id, url, msg) {
     tab.stats.hidden = msg.hidden;
     tab.stats.saveData = msg.saveData;
     const key = url.search || url.username || url.password ? "" : url.origin + url.pathname;
+    // Firefox delivers nonblocking headers and document_start on
+    // different queues. Only cross-path evidence needs these headers.
+    // Never block the page. Missing metadata fails closed after 80 ms.
+    if (key && !control && tab.learned.some(f => f.shareable) && tab.site === url.origin &&
+        tab.stats.sharePage === undefined && !msg.hidden && !msg.saveData) {
+      const stats = tab.stats;
+      return new Promise(resolve => {
+        const timer = setTimeout(finish, 80);
+        function finish(valid = true) {
+          clearTimeout(timer);
+          tab.rulesReady = null;
+          resolve(valid && tab.stats === stats && tabs.get(id) === tab ? plan(tab, key) : null);
+        }
+        tab.rulesReady = finish;
+      });
+    }
+    return plan(tab, key);
+  }
+  function plan(tab, key) {
     const sameSite = tab.site === url.origin && Date.now() < tab.expires;
     const changed = sameSite && tab.key !== key;
     const stop = !key ? "page_parametree" : Date.now() >= tab.expires ? "expiration" :
@@ -202,7 +225,8 @@ function startPage(id, url, msg) {
     tab.evidence = stop || control || !tab.stats.sharePage ? [] : tab.learned.filter(item => item.shareable);
     tab.changed = changed;
     if (stop || changed) tab.fonts.clear();
-    const previous = stop || control ? [] : (across ? [...across] : tab.learned);
+    const previous = stop || control ? [] : (across ? [...across] : tab.learned).map(
+      ({url, as, anonymous, module, total, target}) => ({url, as, anonymous, module, total, redirected: !!target}));
     const origins = stop || control ? [] : tab.origins.filter(item => !changed || item.safe);
     const early = sameSite && !control ? tab.early : [];
     tab.learned = [];
@@ -210,7 +234,7 @@ function startPage(id, url, msg) {
     tab.early = [];
     tab.key = key;
     tab.site = url.origin;
-    return {page: tab.stats.page, measureOnly: control, previous, origins, early, changed};
+    return {page: tab.stats.page, measureOnly: control, previous, origins, early, changed, preparedAt: tab.preparedAt};
   }
   const current = claim(tabs.get(id));
   if (current) return Promise.resolve(current);
@@ -611,7 +635,8 @@ function learn(tab, visible, truncated) {
   const result = ElanPolicy.predict([...tab.dependencies, ...tab.candidates], visible, !!tab.key, tab.fonts,
     (item, reason) => ElanChoices.decide(tab.stats, item, reason), truncated);
   tab.fonts = result.fonts;
-  tab.origins = result.origins;
+  tab.origins = tab.key ? result.origins : [];
+  if (!tab.stats.sharePage) for (const origin of tab.origins) origin.safe = false;
   tab.learned = result.files;
   if (!tab.stats.sharePage) for (const file of tab.learned) file.shareable = false;
   ElanPolicy.confirm(tab.learned, tab.evidence || [], tab.changed);
@@ -637,6 +662,7 @@ function changeMode(op, ids) {
     if (tab.stats.logged) browser.tabs.sendMessage(id,
       {op: "view-stop", page: tab.stats.page}, {frameId: 0}).catch(() => {});
     clearTimeout(tab.layoutTimer);
+    tab.rulesReady?.(false);
     tab.traffic?.reset();
     forgetHints(tab);
   }
