@@ -105,6 +105,7 @@ browser.browserAction.setBadgeBackgroundColor({color: "#006c66"});
 function leavePage(id) {
   const tab = tabs.get(id);
   tab?.rulesReady?.(false);
+  tab?.finishReport?.();
   tab?.traffic?.flush();
   if (tab && !tab.stats.logged) forgetHints(tab);
   scheduler.cancel(id, "navigation");
@@ -656,6 +657,7 @@ function learn(tab, visible, truncated) {
 }
 
 function changeMode(op, ids) {
+  for (const tab of tabs.values()) tab.finishReport?.();
   if (op === "toggle") enabled = !enabled;
   else control = !control;
   scheduler.cancel(null, "pause");
@@ -686,6 +688,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     if (msg.op === "toggle" || msg.op === "control") changeMode(msg.op, msg.ids);
     if (msg.op === "bilan") return ask({op: "bilan"});
     if (msg.op === "logging") {
+      for (const tab of tabs.values()) tab.finishReport?.();
       logging = !logging;
       waiting.length = 0;
       for (const tab of tabs.values()) tab.traffic?.reset();
@@ -714,35 +717,38 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     tab.redirects.clear();
     Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, controle_ms, modules, modules_anticipes, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});
-    const budget = {octets_retenus: 0, hors_budget: 0, octets_hors_budget: 0, supplement_768: 0};
     ElanChoices.sent(tab.stats, msg.outcomes);
-    for (const job of critical.values()) {
-      if (!job.html && job.stats === tab.stats) ElanChoices.decide(tab.stats, job, job.reason || "en_cours");
-    }
-    if (!control && !msg.hidden && !msg.saveData) {
-      Object.assign(budget, learn(tab, msg.visible, msg.limited));
-    } else {
-      for (const item of tab.dependencies) {
-        ElanChoices.decide(tab.stats, item, msg.hidden ? "masquee" : "economie");
-      }
-      forgetHints(tab);
-    }
-    const anticipation = {...msg.anticipation, redirections_retenues: tab.stats.redirectsSelected || 0,
-      origines_apprises: tab.origins.length, origines_tardives: tab.origins.filter(item => item.detached).length};
     const trafic = tab.traffic.initial();
-    Object.assign(tab.stats, {trafic, anticipation, navigation: msg.navigation, wait: msg.wait});
-    record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
-      trafic, anticipation, navigation: msg.navigation,
-      rendu, controle_ms, modules, modules_anticipes, decisions: tab.stats.decisions,
-      attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
-      prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,
-      ttfb_ms: ttfb, fcp_ms: paint, charge_ms: load, ressources: total,
-      octets_visibles: bytes, tailles_nulles: unknown, prechargements: preloads,
-      icones: tab.stats.icons, images_examinees: tab.stats.examined, admissibles: tab.stats.eligible,
-      nouvelles_admissions: tab.stats.added, motifs_secondaires: tab.stats.secondary,
-      exclusions: tab.stats.exclusions, images_externes: tab.stats.external,
-      preconnexions: msg.connections, retrouves: msg.reused, onglet_masque: msg.hidden,
-      dns_ms: msg.dns, connexion_ms: msg.connect, attente_ms: msg.wait, ...budget});
+    Object.assign(tab.stats, {trafic, navigation: msg.navigation, wait: msg.wait});
+    const canLearn = !control && !msg.hidden && !msg.saveData;
+    ElanChoices.settle(tab, critical.values(), canLearn ? msg.visible : [], finishReport);
     return Promise.resolve(true);
+
+    function finishReport() {
+      const budget = {octets_retenus: 0, hors_budget: 0, octets_hors_budget: 0, supplement_768: 0};
+      if (canLearn) {
+        Object.assign(budget, learn(tab, msg.visible, msg.limited));
+      } else {
+        for (const item of tab.dependencies) {
+          ElanChoices.decide(tab.stats, item, msg.hidden ? "masquee" : "economie");
+        }
+        forgetHints(tab);
+      }
+      const anticipation = {...msg.anticipation, redirections_retenues: tab.stats.redirectsSelected || 0,
+        origines_apprises: tab.origins.length, origines_tardives: tab.origins.filter(item => item.detached).length};
+      tab.stats.anticipation = anticipation;
+      record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
+        trafic, anticipation, navigation: msg.navigation,
+        rendu, controle_ms, modules, modules_anticipes, decisions: tab.stats.decisions,
+        attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
+        prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,
+        ttfb_ms: ttfb, fcp_ms: paint, charge_ms: load, ressources: total,
+        octets_visibles: bytes, tailles_nulles: unknown, prechargements: preloads,
+        icones: tab.stats.icons, images_examinees: tab.stats.examined, admissibles: tab.stats.eligible,
+        nouvelles_admissions: tab.stats.added, motifs_secondaires: tab.stats.secondary,
+        exclusions: tab.stats.exclusions, images_externes: tab.stats.external,
+        preconnexions: msg.connections, retrouves: msg.reused, onglet_masque: msg.hidden,
+        dns_ms: msg.dns, connexion_ms: msg.connect, attente_ms: msg.wait, ...budget});
+    }
   }
 });

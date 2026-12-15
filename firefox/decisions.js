@@ -85,7 +85,11 @@ const ElanChoices = (() => {
     }
   }
   function finish(job, d, tab) {
-    if (job.stats !== tab?.stats || job.stats.logged) return;
+    if (job.stats !== tab?.stats || (job.stats.logged && !tab.settling?.has(job))) return;
+    complete(job, d, tab);
+    if (tab.settling?.delete(job) && !tab.settling.size) tab.finishReport();
+  }
+  function complete(job, d, tab) {
     if (d.redirectUrl) {
       const http = redirects.has(d.statusCode);
       const reason = d.fromCache ? "redirection_cache" : http ? "redirection_http" : "redirection_interne";
@@ -113,6 +117,28 @@ const ElanChoices = (() => {
     if (reason) decide(job.stats, job, reason);
     else tab.dependencies.push(job.item);
   }
+  // Resource Timing can show a completed file before Firefox delivers
+  // onCompleted. Keep the report open only for matching eligible files.
+  // The document and the next view are free to progress in the meantime.
+  function settle(tab, requests, visible, done) {
+    if (!tab.stats.critical) return done();
+    const wanted = new Set(visible.filter(n => n.late && !n.reason && n.as !== "image").map(n => n.url));
+    const jobs = new Set();
+    for (const job of requests) {
+      if (job.html || job.stats !== tab.stats) continue;
+      if (!job.reason && job.item && wanted.has(job.item.url) && jobs.size < 128) jobs.add(job);
+      else decide(tab.stats, job, job.reason || "en_cours");
+    }
+    if (!jobs.size) return done();
+    tab.settling = jobs;
+    tab.finishReport = () => {
+      clearTimeout(timer);
+      for (const job of jobs) decide(tab.stats, job, "en_cours");
+      tab.settling = tab.finishReport = null;
+      done();
+    };
+    const timer = setTimeout(tab.finishReport, 180);
+  }
   // Track the outcome of hints learned on the previous visit separately.
   // Only the family and admission rule are needed here.
   function proposals(stats, learned, reason, across = null) {
@@ -136,5 +162,5 @@ const ElanChoices = (() => {
     }
     delete stats.proposals;
   }
-  return {create, begin, request, response, finish, decide, proposals, sent};
+  return {create, begin, request, response, finish, settle, decide, proposals, sent};
 })();

@@ -92,6 +92,38 @@ check(!tab.dependencies.length && excluded.redirection_http===1 && excluded.redi
 check(excluded.redirection_interne===1 && excluded.redirection_refusee===3);
 """)
 
+    def test_completion_race_never_double_counts_or_learns_unconfirmed_files(self):
+        self.check("""
+let timeout=null, reports=0;
+const setTimeout=(fn,ms)=>{check(ms===180);timeout=fn;return 1;};
+const clearTimeout=()=>{timeout=null;};
+function job() {return {...c.begin({type:"script",method:"GET"},stats),item:items[0]};}
+const known={...items[0],late:true};
+const first=job(), second=job(), third=job(), other={...job(),item:items[1]};
+stats.critical=4;
+stats.logged=true;
+c.settle(tab,[first,second,third,other],[known],()=>reports++);
+check(!reports && timeout && tab.settling.size===3);
+c.finish(first,{},tab);
+c.finish(second,{error:"failed"},tab);
+c.finish(other,{},tab);
+check(!reports && tab.dependencies.length===1);
+timeout();
+c.finish(third,{},tab);
+check(reports===1 && tab.dependencies.length===1 && !tab.settling && !timeout);
+const exclusions=stats.decisions.js.exclusions;
+check(exclusions.en_cours===2 && exclusions.reseau===1);
+const last=job();
+c.settle(tab,[last],[known],()=>reports++);
+c.finish(last,{},tab);
+check(reports===2 && !timeout && tab.dependencies.length===2);
+const interrupted=job();
+c.settle(tab,[interrupted],[known],()=>reports++);
+tab.finishReport();
+c.finish(interrupted,{},tab);
+check(reports===3 && !timeout && tab.dependencies.length===2 && exclusions.en_cours===3);
+""")
+
     def test_cross_path_predictions_conserve_outcome_positions(self):
         self.check("""
 items[0].common = true;
