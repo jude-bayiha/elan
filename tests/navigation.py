@@ -4,7 +4,7 @@ import json
 import time
 
 PATHS = ("cdn-pages", "cdn-pages-control", "cdn-pages-query", "cdn-pages-private",
-         "cdn-pages-miss", "cdn-pages-change", "cdn-pages-repeat")
+         "cdn-pages-miss", "cdn-pages-change", "cdn-pages-repeat", "cdn-pages-delayed", "cdn-pages-unknown")
 REDIRECTS = ("cdn-alias", "cdn-alias-private", "cdn-alias-chain", "cdn-alias-token",
              "cdn-alias-cookie", "cdn-alias-final")
 MODES = (*PATHS, *REDIRECTS, "cdn-detached")
@@ -19,6 +19,7 @@ def visits(mode):
 def setup(server, cdn):
     cdn.visits = server.results
     cdn.assets = [[] for _ in range(visits(server.scenario))]
+    cdn.documents = server.documents = [[] for _ in cdn.assets]
     cdn.shaper = server.shaper
 
 
@@ -116,6 +117,8 @@ def serve(handler):
         data, mime = discover(mode, visit, server.cdn_url), "text/javascript"
     else:
         return handler.send_error(404)
+    if not cdn:
+        server.documents[visit].append((path, len(data)))
     handler.send_response(status)
     for k, v in extra.items():
         handler.send_header(k, v)
@@ -129,18 +132,23 @@ def serve(handler):
         handler.wfile.write(part)
 
 
-def verify(mode, results, pages, cdn):
+def verify(mode, results, pages, cdn, *, benchmark=False):
     n = visits(mode)
     assert len(results) == n and len(pages) == n + 1 and all(r["valid"] for r in results), results
     records = pages[-n:]
     for i, (result, page, assets) in enumerate(zip(results, records, cdn.assets)):
         expected = []
-        if mode in ("cdn-pages", "cdn-pages-miss") and i == 2:
+        if mode in ("cdn-pages", "cdn-pages-miss", "cdn-pages-delayed") and i == 2:
             expected = ["script", "style"]
         if mode == "cdn-pages-repeat" and i == 1:
             expected = ["script", "style"]
         if (mode == "cdn-pages-change" and i == 2) or (mode == "cdn-alias" and i == 1):
             expected = ["script"]
+        # The integration test below requires both predictions. For the
+        # timing series, retain even valid loads with missing predictions.
+        if benchmark and mode == "cdn-pages" and i == 2:
+            assert not (Counter(result["preloads"]) - Counter(expected))
+            expected = result["preloads"]
         assert result["preloads"] == expected and page["prechargements"] == len(expected), (
             mode, i, result, records[i-1]["decisions"], page["decisions"])
         hints = page["anticipation"]
@@ -154,6 +162,10 @@ def verify(mode, results, pages, cdn):
         assert counts["/app.abc01234.js"] == 1 and max(counts.values()) == 1, cdn.assets
         if mode in PATHS:
             assert counts["/theme.css"] == 1 and page["trafic"]["css"] == 1, (counts, page["trafic"])
+            guard = {"cdn-pages-private": "page_privee", "cdn-pages-unknown": "politique_inconnue",
+                     "cdn-pages-query": "page_parametree"}.get(mode)
+            if i == 2 and guard:
+                assert all(page["decisions"][k]["non_lancees"] == {guard: 1} for k in ("js", "css")), page["decisions"]
             if mode == "cdn-pages-control":
                 assert not any(hints.values()) and not page["preconnexions"], hints
         if mode in REDIRECTS:
@@ -164,5 +176,7 @@ def verify(mode, results, pages, cdn):
         if mode == "cdn-detached":
             assert hints["origines_tardives"] == 1 and page["preconnexions"] == i, (hints, page["decisions"])
             assert hints["origines_retrouvees"] == i, hints
-    return {"cdn_bytes": [sum(n for _, n in batch) for batch in cdn.assets],
+    assert all(len(batch) == 2 for batch in cdn.documents), cdn.documents
+    return {"site_bytes": [sum(n for _, n in batch) for batch in cdn.documents],
+            "cdn_bytes": [sum(n for _, n in batch) for batch in cdn.assets],
             "cdn_requests": [len(batch) for batch in cdn.assets]}

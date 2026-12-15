@@ -423,7 +423,7 @@ def launch_zip(d, extension, env, options, output, initial_url="about:blank"):
         raise
 
 
-def sample(mode, debug=False, secure=False, test_zip=False):
+def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
     other = server_for(mode) if mode.startswith("cdn-") else nullcontext()
     with tempfile.TemporaryDirectory() as tmp, server_for(mode) as server, other as cdn:
         d = Path(tmp)
@@ -478,6 +478,18 @@ def sample(mode, debug=False, secure=False, test_zip=False):
                 journal.parent.parent.mkdir(parents=True, exist_ok=True)
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
+            if mode in ("cdn-pages-delayed", "cdn-pages-unknown"):
+                # Deliver only the document's policy after the completion
+                # event, or withhold it entirely on the third document.
+                background = extension / "background.js"
+                source_text = background.read_text()
+                hook = "onHeadersReceived.addListener(documentPolicy,"
+                assert source_text.count(hook) == 1
+                override = ("onHeadersReceived.addListener(d => d.url.includes('/section-') ? "
+                            "setTimeout(() => documentPolicy(d), 250) : documentPolicy(d),")
+                if mode == "cdn-pages-unknown":
+                    override = "onHeadersReceived.addListener(d => !d.url.endsWith('/section-3') && documentPolicy(d),"
+                background.write_text(source_text.replace(hook, override))
             if mode == "cdn-render-blind":
                 # Simulate a hidden size in this profile's test copy.
                 script = extension / "page.js"
@@ -723,7 +735,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     assert counts["proposees"] == sent + sum(counts["non_lancees"].values()), counts
                 assert sum(g["nombre"] for g in page["rendu"]["familles"].values()) == page["ressources"], page
                 if mode in navigation.MODES:
-                    check = navigation.verify(mode, server.results, pages, cdn)
+                    check = navigation.verify(mode, server.results, pages, cdn, benchmark=benchmark)
                     return {"mode": mode, **server.results[-1], "visits": server.results,
                             "journal": events, "network_test": check}
                 if mode in rendu.MODES:
