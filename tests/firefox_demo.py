@@ -6,6 +6,7 @@ import hashlib
 import io
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -410,7 +411,7 @@ def tls(server, d, profile):
     server.socket = context.wrap_socket(server.socket, server_side=True)
 
 
-def launch_zip(d, extension, env, options, output, initial_url="about:blank", *, install=True):
+def launch_zip(d, extension, env, options, output, initial_url="about:blank", *, install=True, on_ready=None):
     """Load the ZIP via Marionette in the disposable profile without launcher settings."""
     if d != Path(env["HOME"]) or d == Path.home() or extension != d / ".local/share" / firefox.APP_ID / "firefox":
         raise RuntimeError("Le test du ZIP exige un environnement jetable.")
@@ -432,16 +433,24 @@ def launch_zip(d, extension, env, options, output, initial_url="about:blank", *,
                 sock.makefile("rb") as stream:
             hello = firefox._read_packet(stream)
             assert hello["applicationType"] == "gecko"
-            commands = [("WebDriver:NewSession", {})]
-            if install:
-                commands.append(("Addon:Install", {"path": str(archive), "temporary": True}))
-            for i, (op, args) in enumerate(commands):
+            serial = count()
+
+            def command(op, **args):
+                i = next(serial)
                 packet = json.dumps([0, i, op, args]).encode()
                 sock.sendall(str(len(packet)).encode() + b":" + packet)
                 reply = firefox._read_packet(stream)
                 assert reply[:3] == [1, i, None], reply
+                return reply[3]
+
+            command("WebDriver:NewSession")
             if install:
-                assert reply[-1]["value"] == firefox.ADDON_ID, reply
+                addon = command("Addon:Install", path=str(archive), temporary=True)
+                assert addon["value"] == firefox.ADDON_ID, addon
+            if on_ready is not None:
+                # Keep the same connection. A second session can race the
+                # first session's shutdown immediately after installation.
+                on_ready(lambda method, **args: command("WebDriver:" + method, **args))
         return proc
     except BaseException:
         proc.terminate()

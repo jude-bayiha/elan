@@ -1,9 +1,7 @@
 """Exercise the actual optional permission checkbox in a disposable Firefox profile."""
-from itertools import count
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import tempfile
 import time
@@ -14,55 +12,40 @@ from . import dispatch
 from .firefox_demo import ROOT, launch_zip, png, server_for, tls
 
 
-def exercise(profile, panel, server, journal):
-    port = int((profile / "MarionetteActivePort").read_text())
-    with socket.create_connection(("127.0.0.1", port), timeout=20) as sock, sock.makefile("rb") as stream:
-        assert firefox._read_packet(stream)["applicationType"] == "gecko"
-        serial = count()
-
-        def command(method, **args):
-            i = next(serial)
-            packet = json.dumps([0, i, "WebDriver:" + method, args]).encode()
-            sock.sendall(str(len(packet)).encode() + b":" + packet)
-            reply = firefox._read_packet(stream)
-            assert reply[:3] == [1, i, None], reply[:3]
-            return reply[3]
-
-        command("NewSession")
-
-        def expect_box(expected):
-            deadline = time.monotonic() + 6
-            while time.monotonic() < deadline:
-                status = command("ExecuteScript", script="""
+def exercise(command, panel, server, journal):
+    def expect_box(expected):
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            status = command("ExecuteScript", script="""
 const box=document.getElementById('order');
 return box ? [box.checked,box.disabled,document.getElementById('order-message').hidden,
   document.getElementById('opt-in').checked,document.getElementById('version').textContent] : [];
 """, args=[])["value"]
-                if status[:4] == [expected, False, True, False]:
-                    return status[-1]
-                time.sleep(.05)
-            raise AssertionError(f"Unexpected checkbox state {status}")
+            if status[:4] == [expected, False, True, False]:
+                return status[-1]
+            time.sleep(.05)
+        raise AssertionError(f"Unexpected checkbox state {status}")
 
-        results = []
-        for active in (True, False):
-            command("Navigate", url=panel)
-            version = expect_box(not active)
-            element = command("FindElement", using="css selector", value="#order")["value"]
-            command("ElementClick", id=next(iter(element.values())))
-            expect_box(active)
-            # A fresh page verifies state persisted beyond a checked DOM node.
-            command("Refresh")
-            expect_box(active)
-            server.reported.clear()
-            server.done.clear()
-            server.requests = server.sent = 0
-            server.starts.clear()
-            server.arm = "active" if active else "default"
-            command("Navigate", url=f"https://127.0.0.1:{server.server_port}/warm")
-            row = dispatch.verify(server, journal)
-            assert bool(row["order"]["differees"]) == active, row
-            results.append(dict(grant=active, version=version, deferred=row["order"]["differees"]))
-        return results
+    results = []
+    for active in (True, False):
+        command("Navigate", url=panel)
+        version = expect_box(not active)
+        element = command("FindElement", using="css selector", value="#order")["value"]
+        command("ElementClick", id=next(iter(element.values())))
+        expect_box(active)
+        # A fresh page verifies state persisted beyond a checked DOM node.
+        command("Refresh")
+        expect_box(active)
+        server.reported.clear()
+        server.done.clear()
+        server.requests = server.sent = 0
+        server.starts.clear()
+        server.arm = "active" if active else "default"
+        command("Navigate", url=f"https://127.0.0.1:{server.server_port}/warm")
+        row = dispatch.verify(server, journal)
+        assert bool(row["order"]["differees"]) == active, row
+        results.append(dict(grant=active, version=version, deferred=row["order"]["differees"]))
+    return results
 
 
 def main():
@@ -92,9 +75,13 @@ def main():
         # Firefox restricts Marionette access to extension pages. Enable it
         # only in the headless test process bound to this empty profile.
         env["MOZ_REMOTE_ALLOW_SYSTEM_ACCESS"] = "1"
-        process = launch_zip(d, extension, env, options, subprocess.DEVNULL)
+        results = []
+
+        def run(command):
+            results.extend(exercise(command, f"moz-extension://{identifier}/popup.html", server, journal))
+
+        process = launch_zip(d, extension, env, options, subprocess.DEVNULL, on_ready=run)
         try:
-            results = exercise(profile, f"moz-extension://{identifier}/popup.html", server, journal)
             print(json.dumps(results))
         finally:
             server.reported.set()
