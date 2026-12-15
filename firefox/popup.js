@@ -168,6 +168,48 @@ function showRoutes() {
   el("route-waits").textContent = route.attentes_images;
 }
 
+function historyComparison(report) {
+  const select = el("history-strategy");
+  const available = report.schema >= 9;
+  el("history-filter").hidden = !available;
+  const ordered = !!snapshot?.orderGranted;
+  const mode = snapshot?.hints ? (ordered ? "mixte" : "anticipation") : (ordered ? "priorite" : "demande");
+  select.value = available ? mode : "all";
+  select.onchange = () => {
+    const all = select.value === "all";
+    el("foreground").hidden = all;
+    el("all-transfers").hidden = !all;
+    if (all) {
+      el("report-state").textContent = "Chargement médian · tous les onglets" +
+        (!available && report.schema ? " · ancien journal" : "");
+      return;
+    }
+    const active = report.modes.actif.diagnostic.strategies[select.value];
+    const control = report.modes.temoin.diagnostic.strategies.temoin;
+    el("report-state").textContent = "Médianes · pages restées au premier plan";
+    const body = el("foreground-rows");
+    body.replaceChildren();
+    for (const [key, label] of [["ttfb_ms", "Premier octet"], ["fcp_ms", "Premier affichage"],
+         ["images_visibles_ms", "Images visibles"], ["lcp_ms", "LCP provisoire"], ["charge_ms", "Page chargée"]]) {
+      const row = body.insertRow();
+      const title = document.createElement("th");
+      title.scope = "row";
+      title.textContent = label;
+      row.append(title);
+      for (const group of [active, control]) {
+        const metric = group?.[key];
+        row.insertCell().textContent = metric?.n ? time(metric.mediane_ms) + " (" + metric.n + ")" : "—";
+      }
+    }
+    el("order-pages").textContent = !active?.pages ? "Aucune page enregistrée dans ce mode." :
+      !active.visibles ? "Aucun relevé au premier plan dans ce mode." :
+      ["priorite", "mixte"].includes(select.value) ?
+        "Pages visibles avec décalage au chargement · " + active.avec_decalage + " sur " + active.visibles :
+        "Pages visibles · " + active.visibles + " sur " + active.pages;
+  };
+  select.onchange();
+}
+
 async function showTab(name) {
   for (const [id, view] of Object.entries(views)) {
     el(id).setAttribute("aria-pressed", String(name === id));
@@ -197,8 +239,6 @@ async function showTab(name) {
   el("resumed").textContent = report.schema >= 3 ? active.reprises + " / " + active.mises_en_file : "—";
   el("visible-history").textContent = report.schema >= 3 ?
     time(active.images_visibles_ms.mediane_ms) + " / " + time(report.modes.temoin.images_visibles_ms.mediane_ms) : "—";
-  el("report-state").textContent = "Temps de chargement médian" +
-    (report.schema >= 4 ? "" : active.pages || report.modes.temoin.pages ? " · ancien journal" : "");
   el("hints").textContent = current ? active.preconnexions : "—";
   el("matches").textContent = current ? active.retrouves + " / " + active.prechargements : "—";
   el("budget").textContent = current ? active.hors_budget + " · " + active.supplement_768 + " si 768 Kio" : "—";
@@ -214,6 +254,7 @@ async function showTab(name) {
   el("unused").textContent = volume(report.octets_inutilises);
   el("reason").textContent = topReason(report.replis);
   el("skip").textContent = topReason(report.exclusions);
+  historyComparison(report);
   el("results").hidden = false;
 }
 

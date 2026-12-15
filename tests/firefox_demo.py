@@ -608,7 +608,21 @@ el("report").click();
 const waitReport = setInterval(async () => {
   if (el("results").hidden || el("render-results").hidden) return;
   clearInterval(waitReport);
-  const height = document.body.getBoundingClientRect().height;
+  const pick = el("history-strategy");
+  function historyMode(value) {
+    pick.value = value;
+    pick.dispatchEvent(new Event("change"));
+    return document.body.getBoundingClientRect().height;
+  }
+  let height = historyMode("anticipation");
+  const rows = el("foreground-rows");
+  const comparison = !el("foreground").hidden && el("all-transfers").hidden &&
+    rows.rows.length === 5 && rows.rows[4].cells[1].textContent.includes("(") &&
+    rows.rows[4].cells[2].textContent === "—";
+  height = Math.max(height, historyMode("priorite"));
+  const empty = rows.rows[4].cells[1].textContent === "—" && el("order-pages").textContent.startsWith("Aucune");
+  height = Math.max(height, historyMode("all"));
+  const historyOK = comparison && empty && el("foreground").hidden && !el("all-transfers").hidden;
   el("render").click();
   const renderHeight = document.body.getBoundingClientRect().height;
   const table = el("families");
@@ -651,7 +665,7 @@ const waitReport = setInterval(async () => {
     active: el("active-time").textContent, control: el("control-time").textContent,
     attempts: el("attempts").textContent, unused: el("unused").textContent,
     coverage: el("coverage").textContent, budget: el("budget").textContent, height, renderHeight,
-    renderOK, choicesOK, choiceHeight, networkOK, networkHeight, back: !el("current").hidden && el("render-view").hidden &&
+    historyOK, renderOK, choicesOK, choiceHeight, networkOK, networkHeight, back: !el("current").hidden && el("render-view").hidden &&
       el("history").hidden && el("choice-view").hidden
   })});
 }, 50);
@@ -765,6 +779,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert summary["attempts"] == "1 / 1" and summary["unused"] != "—", summary
                 assert "768 Kio" in summary["budget"], summary
                 assert summary["coverage"] == "1 / 1", summary
+                assert summary["historyOK"], summary
                 assert summary["renderOK"] and summary["choicesOK"] and summary["networkOK"] and summary["back"], summary
                 assert max(summary[k] for k in ("height", "renderHeight", "choiceHeight", "networkHeight")) <= 600, summary
             # Native writes are asynchronous and independent of the page probe.

@@ -150,6 +150,24 @@
 <section id="history" hidden>
 <p id="report-state" role="status">Lecture du journal…</p>
 <div id="results" hidden>
+<div id="history-filter" class="filters" hidden>
+<select id="history-strategy" aria-label="Mode à comparer au témoin ou bilan global">
+<option value="priorite">Priorité sans préchargement</option>
+<option value="demande">Découpage seul</option>
+<option value="anticipation">Découpage et préchargement</option>
+<option value="mixte">Priorité et préchargement</option>
+<option value="all">Bilan global des transferts</option>
+</select>
+</div>
+<div id="foreground" hidden>
+<table aria-label="Durées médianes sur les pages restées visibles">
+<thead><tr><th scope="col">Après navigation</th><th scope="col">Actif</th><th scope="col">Témoin</th></tr></thead>
+<tbody id="foreground-rows"></tbody>
+</table>
+<p id="order-pages" class="definition"></p>
+<p class="definition">Le nombre de mesures figure entre parenthèses. Alterne les mêmes visites avec et sans le mode témoin. Élan ne mémorise pas les adresses pour apparier les pages.</p>
+</div>
+<div id="all-transfers" hidden>
 <div class="time"><div><span id="active-sample">Actif</span><b id="active-time">—</b></div>
 <div><span id="control-sample">Témoin</span><b id="control-time">—</b></div></div>
 <dl>
@@ -164,6 +182,7 @@
 <div><dt>Principal motif de repli</dt><dd id="reason">—</dd></div>
 <div><dt>Images écartées surtout pour</dt><dd id="skip">—</dd></div>
 </dl>
+</div>
 </div>
 </section>
 <footer>

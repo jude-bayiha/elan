@@ -36,6 +36,13 @@ input{margin:0;accent-color:var(--accent)}#saved{margin:6px 0;font-weight:550}
 .definition{font-size:12px;color:var(--muted);margin:6px 0 10px}
 #history dd{max-width:52%;text-align:right;font-size:12px}dd span{color:inherit}
 .filters{display:flex;gap:8px;margin:12px 0 8px}
+.filters[hidden]{display:none}
+#history-filter{margin:6px 0 10px}
+#report-state{font-size:12px;margin:8px 0;color:var(--muted)}
+#history dl{font-size:12px;line-height:1.32;margin:8px 0}
+#foreground td,#foreground th{padding:6px 3px}
+#foreground td{white-space:nowrap}
+#foreground tbody th{font-weight:500}
 .filters select{flex:1;min-width:0;border:1px solid var(--rule);color:inherit;background:transparent;border-radius:8px;padding:6px 8px;font:600 13px system-ui}
 #choice-state,#route-state,#network-state{font-size:12px;color:var(--muted);margin:6px 0}
 .opt-in{margin-top:9px;font-size:12px}
