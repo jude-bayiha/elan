@@ -15,7 +15,7 @@ from .firefox_demo import ROOT, sample
 
 # First compare exactly the same seven images with two connection limits.
 PRIMARY = ("open8", "heavy", "full8", "gallery8", "last", "h2", "script", "data", "style", "dynamic",
-           "first", "single", "fast", "stall")
+           "first", "single", "fast", "stall", *dispatch.THUMBNAILS)
 THREE_ARMS = ("gallery8", "last", "h2", "script", "data", "style", "dynamic")
 CHECKS = ("last-default", "empty-active", "unplaced-active", "route-active", "route-control",
           "responsive8-active", "responsive8-control")
@@ -40,7 +40,11 @@ def measure(case, group, arm):
     starts = result.pop("starts")
     row = dict(case=case, group=group, arm=arm, body_bytes=result["body_bytes"], requests=result["requests"],
                protocol=result["protocol"], first=starts[0][0], first_ms=starts[0][1], decoded=result["decoded"])
-    if result["selected_ms"]:
+    if case in dispatch.THUMBNAILS:
+        row["visible"] = result["visible"]
+        row["first_four"] = [index for index, ms in starts[:4]]
+        row["visible_starts_ms"] = [dict(starts)[i] for i in row["visible"]]
+    elif result["selected_ms"]:
         hero = 0 if case in ("single", "first") else result["decoded"] - 1
         row["selected_start_ms"] = dict(starts)[hero]
     row.update({metric: result[metric] for metric in METRICS if result[metric]})
@@ -100,6 +104,7 @@ def main():
     assert [(row["case"], row["group"], row["arm"]) for row in rows] == list(schedule())
     selected = lambda name: [row for row in rows if row["case"] == name and row["group"]]
     assert {row["body_bytes"] for row in selected("open8")} == {row["body_bytes"] for row in selected("heavy")}
+    assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.THUMBNAILS}) == 1
     report = {
         "extension": version, "browser": browser, "h2": h2.__version__, "source_fingerprint": digest.hexdigest(),
         "method": "Loopback HTTPS. Fresh disposable profiles. All arms use the same browser preferences in each case. "
@@ -109,7 +114,8 @@ def main():
                   "and no image delay. stall delays the visible response for 1800 ms. No cached images or ranges. "
                   "Body bytes include the document, images and any app asset. Excludes headers, TLS and test plumbing. "
                   "first is a zero-based image index, or -1 for the app asset. first_ms and selected_start_ms "
-                  "start at document request receipt on the server. All validation and pixel checks passed.",
+                  "start at document request receipt on the server. Thumbnail cases use 28 images. selected_ms "
+                  "is the last of four visible decodes. All validation and pixel checks passed.",
         "arms": {"plain": "No extension", "active": "Priority permission granted in the disposable manifest",
                  "control": "Same permission, measurement only", "default": "Unmodified ZIP, no grant"},
         "statistics": {case: statistics(selected(case)) for case in PRIMARY},

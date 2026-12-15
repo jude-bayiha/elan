@@ -13,9 +13,10 @@ ASSETS = {
     "data": ("/app.json", "application/json", b'{"ready":true}' + b" " * 32768),
 }
 HEAVY = ("heavy", "open8", "full8")
-EIGHT = ("open8", "full8", "gallery8", "responsive8")
+THUMBNAILS = {"front8": [0, 1, 2, 3], "mixed8": [1, 6, 14, 25], "back8": [24, 25, 26, 27]}
+EIGHT = ("open8", "full8", "gallery8", "responsive8", *THUMBNAILS)
 CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "route", "h2", "gallery8",
-         "responsive8", *HEAVY, *ASSETS)
+         "responsive8", *HEAVY, *ASSETS, *THUMBNAILS)
 ARMS = ("plain", "control", "active", "default")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
@@ -62,10 +63,12 @@ def route(server, options):
 
 
 def page(case, count, hero):
+    visible = THUMBNAILS.get(case, [hero] if hero >= 0 else [])
+    width, height = (48, 32) if case in THUMBNAILS else (160, 128)
     markup = []
     for i in range(count):
-        top = 64 if i == hero else 3000 + i * 150
-        position = f'width="160" height="128" style="position:absolute;top:{top}px;left:8px"'
+        top, left = (64, 8 + 60 * visible.index(i)) if i in visible else (3000 + i * 150, 8)
+        position = f'width="{width}" height="{height}" style="position:absolute;top:{top}px;left:{left}px"'
         if case == "unplaced" and i != hero:
             position = 'style="display:none"'
         url = f"/p{i}.png?fixture=private"
@@ -93,7 +96,8 @@ def page(case, count, hero):
                     '}, 400)</script>')
     return ("""<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
 <title>Shared link</title><script>
-const target = """ + str(hero) + """;
+const targets = """ + json.dumps(visible) + """;
+const [width, height] = """ + json.dumps([width, height]) + """;
 const click = +sessionStorage.click - performance.timeOrigin;
 const ms = value => Math.round(value - click);
 let selected = 0, count = 0, lcp = 0, ready = 0;
@@ -109,22 +113,27 @@ if (PerformanceObserver.supportedEntryTypes.includes("largest-contentful-paint")
 document.addEventListener("load", async event => {
   if (event.target.tagName !== "IMG") return;
   await event.target.decode();
-  if (event.target.id === "photo" + target) selected = performance.now();
+  if (targets.includes(+event.target.id.slice(5))) selected = performance.now();
   if (++count !== """ + str(count) + """) return;
   const all = performance.now();
   setTimeout(async () => {
     const canvas = document.createElement("canvas").getContext("2d");
     const valid = Array.from(document.images).every(i => {
-      const large = (count === 7 || count === 9) && i.id !== "photo" + target;
-      if(i.naturalWidth !== (large ? 1024 : 160) || i.naturalHeight !== (large ? 512 : 128)) return false;
+      const large = (count === 7 || count === 9) && !targets.includes(+i.id.slice(5));
+      if(i.naturalWidth !== (large ? 1024 : width) || i.naturalHeight !== (large ? 512 : height)) return false;
       canvas.drawImage(i, 0, i.naturalHeight-1, 1, 1, 0, 0, 1, 1);
-      return String(canvas.getImageData(0, 0, 1, 1).data) === (large ? "255,80,120,255" : "127,80,120,255");
+      const red = (i.naturalHeight - 1) % 256;
+      return String(canvas.getImageData(0, 0, 1, 1).data) === red + ",80,120,255";
     });
+    const visible = Array.from(document.images).filter(i => {
+      const r = i.getBoundingClientRect();
+      return r.width && r.height && r.top < innerHeight && r.left < innerWidth;
+    }).map(i => +i.id.slice(5));
     const nav = performance.getEntriesByType("navigation")[0];
     const fcp = performance.getEntriesByName("first-contentful-paint")[0];
     const nodes = document.querySelectorAll("link[rel=preload],link[rel=modulepreload],link[rel=preconnect],link[rel=prefetch]");
     await fetch("/result", {method:"POST", body:JSON.stringify({
-      valid, decoded:count, hints:nodes.length, protocol:nav.nextHopProtocol, selected_ms:selected ? ms(selected) : 0,
+      valid, visible, decoded:count, hints:nodes.length, protocol:nav.nextHopProtocol, selected_ms:selected ? ms(selected) : 0,
       ready_ms:ready ? ms(ready) : 0,
       paint_ms:fcp ? ms(fcp.startTime) : 0, largest_ms:lcp ? ms(lcp) : 0,
       ttfb_ms:ms(nav.responseStart), load_ms:ms(nav.loadEventEnd), all_ms:ms(all),
@@ -140,11 +149,14 @@ def configure(server, extension, png, options):
     server.case, server.arm = case, arm
     if case in EIGHT:
         options["network.http.max-persistent-connections-per-server"] = 8
-    server.count = {"single": 1, "heavy": 7, "open8": 7, "full8": 9}.get(case, 20)
+    server.count = {"single": 1, "heavy": 7, "open8": 7, "full8": 9}.get(case, 28 if case in THUMBNAILS else 20)
     server.hero = -1 if case in ("empty", *ASSETS) else 0 if case in ("single", "first") else server.count - 1
-    server.image = png(160, 128)
+    server.image = png(48, 32) if case in THUMBNAILS else png(160, 128)
     server.background = png(1024, 512) if case in HEAVY else server.image
     server.fixture = page(case, server.count, server.hero)
+    if case in THUMBNAILS:
+        # Keep the HTML length constant even for two-digit image indexes.
+        server.fixture = server.fixture.ljust(7000)
     server.lock = threading.Lock()
     server.starts = []
     if case == "fast":
@@ -238,6 +250,7 @@ def verify(server, journal):
     assert bool(result["ready_ms"]) == asset
     assert all(cookie and not ranged for _, _, cookie, ranged in server.starts), server.starts
     assert bool(result["selected_ms"]) == (server.hero >= 0), result
+    assert result["visible"] == THUMBNAILS.get(server.case, [server.hero] if server.hero >= 0 else [])
     if server.arm == "plain":
         assert not journal.exists()
     else:
