@@ -34,7 +34,7 @@ def plan(total, tag, offset=0, slots=2):
                                  offset + remaining * (i + 1) // streams)]]
 
 
-def handle(message):
+def handle(message, reader=None):
     op = message["op"]
     if op == "ping":
         return True
@@ -42,8 +42,9 @@ def handle(message):
         from . import journal
         if op == "journal":
             return journal.record(message["event"])
-        return {**journal.summary(), "libelles": {"exclusions": journal.DEPENDENCY_SKIPS,
-                                                 "non_lancees": journal.NOT_SENT}}
+        report = journal.summary() if reader is None else reader.read()
+        return {**report, "libelles": {"exclusions": journal.DEPENDENCY_SKIPS,
+                                       "non_lancees": journal.NOT_SENT}}
     total, tag = message.get("total"), message.get("etag")
     parts = plan(total, tag, message.get("offset", 0), message.get("slots", 2))
     if not parts or op == "plan":
@@ -65,6 +66,7 @@ def handle(message):
 def serve(source=None, sink=None):
     source = source or sys.stdin.buffer
     sink = sink or sys.stdout.buffer
+    reader = None
     while len(prefix := source.read(SIZE.size)) == SIZE.size:
         length, = SIZE.unpack(prefix)
         if length == 0 or length > 16384:
@@ -80,7 +82,10 @@ def serve(source=None, sink=None):
         except (ValueError, KeyError, TypeError, RecursionError):
             return
         try:
-            answer = handle(request)
+            if reader is None and request.get("op") == "bilan":
+                from .journal import SummaryReader
+                reader = SummaryReader()
+            answer = handle(request, reader)
         except (UseSingle, KeyError, ValueError, TypeError, AttributeError, OSError):
             answer = False
         data = json.dumps({"id": seq, "value": answer}).encode()

@@ -351,6 +351,67 @@ class JournalTest(unittest.TestCase):
         self.assertFalse(self.path.exists() or self.previous.exists())
         self.assertEqual(journal.summary()["images"], 0)
 
+    def test_sequential_reader_validates_only_new_rows_and_returns_fresh_results(self):
+        first = journal.SummaryReader()
+        other = journal.SummaryReader()
+        self.assertEqual(first.read(), journal.summary())
+        for event in (PAGE, IMAGE, PAGE):
+            self.assertTrue(journal.record(event))
+        with patch.object(journal, "valid", wraps=journal.valid) as checked:
+            initial = first.read()
+            initial["modes"]["actif"]["pages"] = 1000
+            self.assertEqual(first.read()["modes"]["actif"]["pages"], 2)
+            self.assertEqual(checked.call_count, 3)
+        self.assertEqual(other.read(), journal.summary())
+        self.assertTrue(journal.record(PAGE_V2))
+        with patch.object(journal, "valid", wraps=journal.valid) as checked:
+            latest = first.read()
+            self.assertEqual(checked.call_count, 1)
+        self.assertEqual(latest, journal.summary())
+        self.assertEqual(latest, other.read())
+        self.assertEqual((latest["schema"], latest["anciens"]), (2, 3))
+
+    def test_summary_rechecks_every_prefix_on_rotation_rewrite_and_clear(self):
+        reader = journal.SummaryReader()
+        with patch.object(journal, "MAX_BYTES", 500):
+            for n in range(8):
+                self.assertTrue(journal.record(dict(PAGE, fcp_ms=200 + n)))
+                self.assertEqual(reader.read(), journal.summary())
+        self.assertTrue(self.previous.exists())
+        for path in (self.previous, self.path):
+            old = path.stat()
+            raw = path.read_bytes()
+            self.assertIn(b'"charge_ms":810', raw)
+            path.write_bytes(raw.replace(b'"charge_ms":810', b'"charge_ms":990'))
+            os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+            self.assertEqual(reader.read(), journal.summary())
+        journal.clear()
+        self.assertEqual(reader.read(), journal.summary())
+        self.assertTrue(journal.record(IMAGE))
+        self.assertEqual(reader.read(), journal.summary())
+
+    def test_partial_line_and_permissions_are_rechecked_on_a_warm_read(self):
+        reader = journal.SummaryReader()
+        self.assertTrue(journal.record(PAGE))
+        raw = self.path.read_bytes()
+        self.path.write_bytes(raw[:-3])
+        self.assertEqual(reader.read()["lignes_ignorees"], 1)
+        with self.path.open("ab") as stream:
+            stream.write(raw[-3:-1] + b"\r")
+        self.assertEqual(reader.read(), journal.summary())
+        with self.path.open("ab") as stream:
+            stream.write(b"\n" + raw)
+        self.assertEqual(reader.read(), journal.summary())
+        self.path.chmod(0o644)
+        with self.assertRaises(PermissionError):
+            reader.read()
+        self.path.chmod(0o600)
+        self.assertEqual(reader.read(), journal.summary())
+        self.path.unlink()
+        self.path.symlink_to(self.previous)
+        with self.assertRaises(PermissionError):
+            reader.read()
+
     def test_private_directory_and_regular_file_only(self):
         self.path.parent.mkdir(mode=0o700)
         other = self.path.parent / "personnel"

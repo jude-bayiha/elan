@@ -404,18 +404,23 @@ def clear():
                 pass
 
 
-def _lines():
+def _snapshot():
     # Release the lock before computing statistics.
     data = []
     with locked() as folder:
         for name in (PREVIOUS, CURRENT):
             if not _size(folder, name):
+                data.append(b"")
                 continue
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
             with os.fdopen(fd, "rb") as stream:
                 _check(os.fstat(fd))
-                data.extend(stream.read(MAX_BYTES).splitlines())
+                data.append(stream.read(MAX_BYTES))
     return data
+
+
+def _lines():
+    return (line for part in _snapshot() for line in part.splitlines())
 
 
 def _periods(samples, include_zero=False):
@@ -599,6 +604,37 @@ def summary():
     totals = _Totals()
     totals.consume(_lines())
     return totals.report()
+
+
+class SummaryReader:
+    """One sequential native connection. Never store file contents or a sidecar."""
+
+    def __init__(self):
+        self.totals = None
+        self.size = 0
+        self.signature = None
+
+    def read(self):
+        from hashlib import sha256
+
+        # Other profiles can append, rotate or clear either file. Check both
+        # files and permissions on every request, including equal-size edits.
+        previous, current = _snapshot()
+        prior = sha256(previous).digest()
+        prefix = sha256(memoryview(current)[:self.size])
+        reuse = (self.signature == (prior, prefix.digest()) and self.size <= len(current))
+        # Any failure during ingestion forces a complete rebuild next time.
+        self.signature = None
+        if not reuse:
+            self.totals = _Totals()
+            self.totals.consume(previous.splitlines())
+        self.totals.consume((current[self.size:] if reuse else current).splitlines())
+        prefix.update(memoryview(current)[self.size:])
+        self.size = len(current)
+        # A partial or CR-terminated last line can change on a later append.
+        if not current or current.endswith(b"\n"):
+            self.signature = prior, prefix.digest()
+        return self.totals.report()
 
 
 def _display_diagnostics(data, views):
