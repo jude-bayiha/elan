@@ -20,7 +20,17 @@ python3 -m tests.latence
 python3 -m tests.firefox_demo --https --zip shared-control shared shared shared-control shared shared-control
 ```
 
-The `--zip` harness installs an instrumented copy through Marionette on a temporary loopback address. It avoids the dedicated launcher's debugging preferences and HTTP/1.1 connection increase. The ZIP for everyday use contains no test instrumentation.
+The `--zip` harness installs a temporary extension through Marionette on a loopback address. It avoids the dedicated launcher's debugging preferences and HTTP/1.1 connection increase. Most scenarios add probes to their disposable copy. The ZIP for everyday use contains no test instrumentation.
+
+## Private gallery coverage
+
+The [traffic test](../tests/traffic.py) installs the unmodified ZIP and waits for the native host before navigating. A private HTTPS page sets a test cookie and loads 20 images, a script through a redirect, a frame with its own script and styles, and an initial data request. The page starts more downloads and sends two POST requests after the initial report.
+
+```bash
+python3 -m tests.firefox_demo --https --zip traffic
+```
+
+The server must see the main document, 27 initial resource requests and 14 later requests. Every expected path must occur exactly once. The journal must count all 41 resource starts, exclude all 20 initial images from segmentation and omit the fixture's private strings. No additional range requests, preloads or preconnections are allowed. This test measures coverage on a known page. Third-party restrictions, private windows and requests outside Firefox's extension APIs limit visibility elsewhere.
 
 ## Three-page navigation
 

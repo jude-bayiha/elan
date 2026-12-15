@@ -20,7 +20,7 @@ import zlib
 
 from elan_dl import firefox, profil_principal
 from .debit import Pacer
-from . import navigation, rendu
+from . import navigation, rendu, traffic
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +117,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        if self.server.scenario == "traffic":
+            return traffic.serve(self)
         value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/result":
             self.server.results.append(value)
@@ -134,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         scenario = self.server.scenario
+        if scenario == "traffic":
+            return traffic.serve(self)
         if scenario in navigation.MODES and self.path not in ("/warm", "/already-open"):
             return navigation.serve(self)
         if scenario in rendu.MODES and self.path not in ("/warm", "/already-open"):
@@ -478,6 +482,17 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                 journal.parent.parent.mkdir(parents=True, exist_ok=True)
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
+            if mode == "traffic":
+                if not secure or not test_zip:
+                    raise ValueError("Le test du trafic nécessite --https --zip.")
+                server.image = png(3, 3)
+                p = launch_zip(d, extension, env, options, output, url + "warm")
+                try:
+                    return traffic.verify(server, journal)
+                finally:
+                    server.reported.set()
+                    p.terminate()
+                    p.wait(timeout=10)
             if mode in ("cdn-pages-delayed", "cdn-pages-unknown", "cdn-pages-fast"):
                 # Deliver only the document's policy after the completion
                 # event, or withhold it entirely on the third document.
@@ -883,7 +898,7 @@ def main():
         result = sample(mode, args.debug, args.https, args.zip)
         print(json.dumps(result), flush=True)
         assert result["valid"], result
-        if mode.startswith(("cdn-", "gallery")):
+        if mode == "traffic" or mode.startswith(("cdn-", "gallery")):
             continue
         if mode == "archive":
             assert not result["ranges"], result
