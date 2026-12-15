@@ -65,7 +65,13 @@ class JournalTest(unittest.TestCase):
         self.assertEqual((priority["pages"], priority["visibles"], priority["avec_decalage"]), (2, 1, 1))
         self.assertEqual(priority["images_visibles_ms"]["mediane_ms"], 511)
         self.assertEqual(demand["images_visibles_ms"]["mediane_ms"], 912)
-        self.assertIn("Priorité avant envoi", subprocess.check_output([ELAN, "--stats"], text=True))
+        output = subprocess.check_output([ELAN, "--stats"], text=True)
+        self.assertIn("Priorité avant envoi", output)
+        self.assertIn("Décalage maximal par relevé · médiane 180 ms · p90 220 ms · n=2", output)
+        priority = output.split(journal.STRATEGIES["priorite"] + " · ")[1].split("À la demande · ")[0]
+        self.assertIn("Images visibles · médiane 511 ms · p90 511 ms · n=1", priority)
+        self.assertIn("Page chargée · médiane 810 ms · p90 810 ms · n=1", priority)
+        self.assertNotIn("912 ms", priority)
 
     def test_schema_nine_rejects_text_inconsistent_modes_or_impossible_order(self):
         page = self.demand_page()

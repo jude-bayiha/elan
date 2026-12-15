@@ -741,16 +741,23 @@ def _display_diagnostics(data, views):
         for strategy, row in data["strategies"].items():
             print(f"  {STRATEGIES[strategy]} · {row['visibles']} pages visibles sur {row['pages']} · "
                   f"{row['avec_decalage']} avec décalage au chargement")
-            for k, label in (("images_visibles_ms", "Images visibles"), ("lcp_ms", "Grand contenu visible")):
+            for k, label in (("ttfb_ms", "Premier octet"), ("fcp_ms", "Premier affichage"),
+                             ("images_visibles_ms", "Images visibles"), ("lcp_ms", "Grand contenu visible"),
+                             ("charge_ms", "Page chargée")):
                 metric = row[k]
                 if metric["n"]:
-                    print(f"    {label} · médiane {metric['mediane_ms']} ms sur {metric['n']} mesures")
+                    print(f"    {label} · médiane {metric['mediane_ms']} ms · "
+                          f"p90 {metric['p90_ms']} ms · n={metric['n']}")
         q = data["ordonnancement"]
         if q["rafales"]:
             print(f"  Priorité avant envoi · {q['rafales']} rafales · {q['examinees']} requêtes examinées · "
                   f"{q['prioritaires']} prioritaires · {q['differees']} décalées")
             print(f"    Dont {q['avec_dependance']} pour le rendu ou les données · "
                   f"{q['expirees']} libérées au délai limite · {q['replis']} sans classement")
+            delay = q["attente_max_ms"]
+            if delay["n"]:
+                print(f"    Décalage maximal par relevé · médiane {delay['mediane_ms']} ms · "
+                      f"p90 {delay['p90_ms']} ms · n={delay['n']}")
     a = data["anticipation"]
     print(f"  Fichiers communs · {a['communs_retrouves']} retrouvés sur {a['communs']} lancés · "
           f"{a['octets_communs']} octets prévus")

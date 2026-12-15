@@ -116,7 +116,7 @@ Schema 9 covers pages, images, views and activity. Once newer data exists, the s
 - `strategie` identifies demand only (`demande`), original request priority (`priorite`), hints (`anticipation`), both (`mixte`) or control (`temoin`). The local CLI separates foreground timings by strategy. General active totals can pool several strategies. Compare like pages and look at the sample count for each metric.
 - `ordonnancement` reports completed groups (`rafales`), original requests examined (`examinees`), requests given priority (`prioritaires`), requests held (`differees`) and those held for a non-image dependency (`avec_dependance`). The last number is a subset of held requests. These are independent of segmentation eligibility and supplemental range counts.
 - `expirees` counts requests released at the safety deadline. `replis` counts requests released because classification failed or was unavailable. `attente_max_ms` is the maximum elapsed time from the first member's arrival to release of the deferred group. Group timers can include classification. A wait is never a measurement of time saved.
-- The page report closes its initial interval. A later group appears in exactly one `activite` record, including a group that settled in a different interval from the corresponding HTTP start. Only aggregate counters go to the native host.
+- The page report closes its initial interval. A later group appears in exactly one `activite` record, including a group that settled in a different interval from the corresponding HTTP start. Only aggregate counters go to the native host. The CLI computes the median and p90 of nonzero per-record maxima. Each reporting interval with a positive maximum contributes one sample.
 
 ### Coverage since schema 8
 
