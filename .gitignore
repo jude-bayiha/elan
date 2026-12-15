@@ -23,6 +23,7 @@ profil-principal.json
 *.log
 /mesures/*
 !/mesures/debit-local.json
+!/mesures/debit-010.json
 !/mesures/firefox-04.json
 !/mesures/firefox-05.json
 !/mesures/firefox-https.json

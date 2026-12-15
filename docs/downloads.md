@@ -48,6 +48,8 @@ python3 -m tests.debit --internet
 
 In the [48 MiB local experiment](../mesures/debit-local.json), the experimental mode was 12.48 times as fast as one stream and 4.10 times as fast as the default limit of four with 3 MiB/s **per connection**. With 3 MiB/s **shared**, all three configurations took about 16 seconds. Each configuration ran once per scenario, without Wi-Fi.
 
+The [0.10.1 repeat](../mesures/debit-010.json) checked the same file after moving range validation into the shared module. With a per-connection cap, the experimental mode reached 16 streams and 12.38× the throughput of one. With a shared cap, it stopped at two streams and achieved 1.00×. All six SHA-256 digests agreed. This compares the downloader's stream limits on loopback. The [navigation experiment](benchmarks.md#click-to-first-paint) measures a different quantity.
+
 ## Transfer and recovery
 
 The first 128 KiB probe estimates speed and tests range support. If the server returns the entire file, Élan keeps that stream. Otherwise it tries two connections, adjusts concurrency and block size, and assigns the next range to available workers. It reuses connections when possible.
