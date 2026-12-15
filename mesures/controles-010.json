@@ -1,0 +1,990 @@
+{
+  "baseline": "1e96069f2bb61d366070ddf993698d500b68ef34",
+  "browser": "Mozilla Firefox 162.0",
+  "fixture": "Same DOM in an isolated browser page, alternating execution order, 25 warmup iterations and separate batch calibration per arm. Per-call timings use batch duration.",
+  "markup_checks": 16,
+  "statistics": {
+    "small": {
+      "before": {
+        "median_us": 8.0,
+        "p90_us": 14.5
+      },
+      "after": {
+        "median_us": 3.375,
+        "p90_us": 5.0
+      }
+    },
+    "first": {
+      "before": {
+        "median_us": 742.5,
+        "p90_us": 810.0
+      },
+      "after": {
+        "median_us": 3.438,
+        "p90_us": 3.438
+      }
+    },
+    "disabled": {
+      "before": {
+        "median_us": 822.5,
+        "p90_us": 1005.0
+      },
+      "after": {
+        "median_us": 6.172,
+        "p90_us": 6.562
+      }
+    },
+    "hidden": {
+      "before": {
+        "median_us": 850.0,
+        "p90_us": 960.0
+      },
+      "after": {
+        "median_us": 162.5,
+        "p90_us": 165.0
+      }
+    },
+    "sparse": {
+      "before": {
+        "median_us": 840.0,
+        "p90_us": 1005.0
+      },
+      "after": {
+        "median_us": 697.5,
+        "p90_us": 855.0
+      }
+    },
+    "late": {
+      "before": {
+        "median_us": 705.0,
+        "p90_us": 835.0
+      },
+      "after": {
+        "median_us": 625.0,
+        "p90_us": 695.0
+      }
+    },
+    "empty": {
+      "before": {
+        "median_us": 837.5,
+        "p90_us": 895.0
+      },
+      "after": {
+        "median_us": 742.5,
+        "p90_us": 810.0
+      }
+    }
+  },
+  "samples": [
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 1,
+      "before": {
+        "iterations": 2000,
+        "ms": 31
+      },
+      "after": {
+        "iterations": 4000,
+        "ms": 20
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 2,
+      "after": {
+        "iterations": 4000,
+        "ms": 23
+      },
+      "before": {
+        "iterations": 2000,
+        "ms": 29
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 3,
+      "before": {
+        "iterations": 2000,
+        "ms": 18
+      },
+      "after": {
+        "iterations": 4000,
+        "ms": 14
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 4,
+      "after": {
+        "iterations": 4000,
+        "ms": 13
+      },
+      "before": {
+        "iterations": 2000,
+        "ms": 16
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 5,
+      "before": {
+        "iterations": 2000,
+        "ms": 16
+      },
+      "after": {
+        "iterations": 4000,
+        "ms": 12
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 6,
+      "after": {
+        "iterations": 4000,
+        "ms": 12
+      },
+      "before": {
+        "iterations": 2000,
+        "ms": 22
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 7,
+      "before": {
+        "iterations": 2000,
+        "ms": 15
+      },
+      "after": {
+        "iterations": 4000,
+        "ms": 12
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 8,
+      "after": {
+        "iterations": 4000,
+        "ms": 14
+      },
+      "before": {
+        "iterations": 2000,
+        "ms": 16
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 9,
+      "before": {
+        "iterations": 2000,
+        "ms": 16
+      },
+      "after": {
+        "iterations": 4000,
+        "ms": 13
+      }
+    },
+    {
+      "name": "small",
+      "nodes": 40,
+      "pair": 10,
+      "after": {
+        "iterations": 4000,
+        "ms": 16
+      },
+      "before": {
+        "iterations": 2000,
+        "ms": 14
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 1,
+      "before": {
+        "iterations": 200,
+        "ms": 147
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 19
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 2,
+      "after": {
+        "iterations": 6400,
+        "ms": 21
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 173
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 3,
+      "before": {
+        "iterations": 200,
+        "ms": 154
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 22
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 4,
+      "after": {
+        "iterations": 6400,
+        "ms": 20
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 145
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 5,
+      "before": {
+        "iterations": 200,
+        "ms": 152
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 26
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 6,
+      "after": {
+        "iterations": 6400,
+        "ms": 22
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 150
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 7,
+      "before": {
+        "iterations": 200,
+        "ms": 146
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 21
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 8,
+      "after": {
+        "iterations": 6400,
+        "ms": 22
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 142
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 9,
+      "before": {
+        "iterations": 200,
+        "ms": 143
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 22
+      }
+    },
+    {
+      "name": "first",
+      "nodes": 5600,
+      "pair": 10,
+      "after": {
+        "iterations": 6400,
+        "ms": 22
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 162
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 1,
+      "before": {
+        "iterations": 200,
+        "ms": 167
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 40
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 2,
+      "after": {
+        "iterations": 6400,
+        "ms": 42
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 145
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 3,
+      "before": {
+        "iterations": 200,
+        "ms": 159
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 38
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 4,
+      "after": {
+        "iterations": 6400,
+        "ms": 39
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 201
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 5,
+      "before": {
+        "iterations": 200,
+        "ms": 183
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 43
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 6,
+      "after": {
+        "iterations": 6400,
+        "ms": 41
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 170
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 7,
+      "before": {
+        "iterations": 200,
+        "ms": 162
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 41
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 8,
+      "after": {
+        "iterations": 6400,
+        "ms": 35
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 202
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 9,
+      "before": {
+        "iterations": 200,
+        "ms": 160
+      },
+      "after": {
+        "iterations": 6400,
+        "ms": 38
+      }
+    },
+    {
+      "name": "disabled",
+      "nodes": 5601,
+      "pair": 10,
+      "after": {
+        "iterations": 6400,
+        "ms": 38
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 155
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 1,
+      "before": {
+        "iterations": 100,
+        "ms": 73
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 33
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 2,
+      "after": {
+        "iterations": 200,
+        "ms": 30
+      },
+      "before": {
+        "iterations": 100,
+        "ms": 82
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 3,
+      "before": {
+        "iterations": 100,
+        "ms": 84
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 32
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 4,
+      "after": {
+        "iterations": 200,
+        "ms": 33
+      },
+      "before": {
+        "iterations": 100,
+        "ms": 86
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 5,
+      "before": {
+        "iterations": 100,
+        "ms": 84
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 35
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 6,
+      "after": {
+        "iterations": 200,
+        "ms": 28
+      },
+      "before": {
+        "iterations": 100,
+        "ms": 83
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 7,
+      "before": {
+        "iterations": 100,
+        "ms": 97
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 30
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 8,
+      "after": {
+        "iterations": 200,
+        "ms": 33
+      },
+      "before": {
+        "iterations": 100,
+        "ms": 92
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 9,
+      "before": {
+        "iterations": 100,
+        "ms": 96
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 31
+      }
+    },
+    {
+      "name": "hidden",
+      "nodes": 5601,
+      "pair": 10,
+      "after": {
+        "iterations": 200,
+        "ms": 33
+      },
+      "before": {
+        "iterations": 100,
+        "ms": 93
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 1,
+      "before": {
+        "iterations": 200,
+        "ms": 160
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 144
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 2,
+      "after": {
+        "iterations": 200,
+        "ms": 148
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 189
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 3,
+      "before": {
+        "iterations": 200,
+        "ms": 238
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 171
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 4,
+      "after": {
+        "iterations": 200,
+        "ms": 176
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 169
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 5,
+      "before": {
+        "iterations": 200,
+        "ms": 167
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 132
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 6,
+      "after": {
+        "iterations": 200,
+        "ms": 131
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 200
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 7,
+      "before": {
+        "iterations": 200,
+        "ms": 201
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 137
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 8,
+      "after": {
+        "iterations": 200,
+        "ms": 142
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 144
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 9,
+      "before": {
+        "iterations": 200,
+        "ms": 152
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 130
+      }
+    },
+    {
+      "name": "sparse",
+      "nodes": 5701,
+      "pair": 10,
+      "after": {
+        "iterations": 200,
+        "ms": 131
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 136
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 1,
+      "before": {
+        "iterations": 200,
+        "ms": 134
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 119
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 2,
+      "after": {
+        "iterations": 200,
+        "ms": 116
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 139
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 3,
+      "before": {
+        "iterations": 200,
+        "ms": 169
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 139
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 4,
+      "after": {
+        "iterations": 200,
+        "ms": 126
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 138
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 5,
+      "before": {
+        "iterations": 200,
+        "ms": 167
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 129
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 6,
+      "after": {
+        "iterations": 200,
+        "ms": 122
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 138
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 7,
+      "before": {
+        "iterations": 200,
+        "ms": 143
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 150
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 8,
+      "after": {
+        "iterations": 200,
+        "ms": 130
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 143
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 9,
+      "before": {
+        "iterations": 200,
+        "ms": 161
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 122
+      }
+    },
+    {
+      "name": "late",
+      "nodes": 5601,
+      "pair": 10,
+      "after": {
+        "iterations": 200,
+        "ms": 124
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 132
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 1,
+      "before": {
+        "iterations": 200,
+        "ms": 169
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 144
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 2,
+      "after": {
+        "iterations": 200,
+        "ms": 145
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 179
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 3,
+      "before": {
+        "iterations": 200,
+        "ms": 179
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 144
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 4,
+      "after": {
+        "iterations": 200,
+        "ms": 152
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 166
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 5,
+      "before": {
+        "iterations": 200,
+        "ms": 170
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 162
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 6,
+      "after": {
+        "iterations": 200,
+        "ms": 160
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 164
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 7,
+      "before": {
+        "iterations": 200,
+        "ms": 158
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 143
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 8,
+      "after": {
+        "iterations": 200,
+        "ms": 138
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 154
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 9,
+      "before": {
+        "iterations": 200,
+        "ms": 159
+      },
+      "after": {
+        "iterations": 200,
+        "ms": 153
+      }
+    },
+    {
+      "name": "empty",
+      "nodes": 6300,
+      "pair": 10,
+      "after": {
+        "iterations": 200,
+        "ms": 169
+      },
+      "before": {
+        "iterations": 200,
+        "ms": 176
+      }
+    }
+  ]
+}

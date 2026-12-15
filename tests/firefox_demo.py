@@ -169,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
             mime, caching = "text/html", "no-store"
         elif self.path == "/already-open":
             data, mime, caching = b"<!doctype html><title>Avant le module</title>", "text/html", "no-store"
+        elif scenario == "controls" and self.path == "/":
+            data, mime, caching = self.server.fixture, "text/html", "no-store"
         elif self.path == "/warm":
             data = b'<!doctype html><title>Initialisation</title><script>setTimeout(()=>location.replace("/"),950)</script>'
             mime, caching = "text/html", "no-store"
@@ -475,7 +477,10 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
             options.update({"browser.download.useDownloadDir": True, "browser.download.folderList": 2,
                             "browser.download.dir": str(d / "Downloads"),
                             "browser.helperApps.neverAsk.saveToDisk": "application/zip"})
-        if mode in ("direct", "direct-fast"):
+        if mode == "controls":
+            from .controles import page
+            server.fixture = page(ROOT)
+        if mode in ("direct", "direct-fast", "controls"):
             (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n"
                                                     for k, v in options.items()))
             p = subprocess.Popen(["firefox", "--new-instance", "--headless", "--profile", str(profile), url+"warm"],
@@ -718,8 +723,10 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     time.sleep(0.1)
                 return {"mode": mode, "valid": file.is_file() and file.read_bytes() == server.archive,
                         "ranges": sorted(server.ranges), "sent": server.sent, "size": len(server.archive)}
-            if not server.done.wait(100 if mode.startswith("gallery") else 22):
+            if not server.done.wait(100 if mode == "controls" or mode.startswith("gallery") else 22):
                 raise RuntimeError(f"Pas de mesure pour {mode} — {server.ranges} {server.stats}")
+            if mode == "controls":
+                return {"mode": mode, **server.results[0]}
             if mode == "cdn-render-app":
                 assert server.reported.wait(6), "Panneau Vues indisponible"
                 summary = server.report
@@ -905,7 +912,7 @@ def main():
         result = sample(mode, args.debug, args.https, args.zip)
         print(json.dumps(result), flush=True)
         assert result["valid"], result
-        if mode == "traffic" or mode in document.MODES or mode.startswith(("cdn-", "gallery")):
+        if mode in ("traffic", "controls") or mode in document.MODES or mode.startswith(("cdn-", "gallery")):
             continue
         if mode == "archive":
             assert not result["ranges"], result
