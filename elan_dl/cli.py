@@ -97,7 +97,7 @@ def main(argv=None):
         from . import journal
         try:
             if args.stats:
-                journal.display(journal.summary())
+                journal.display(journal.summary(paint_bounds=True))
             else:
                 journal.clear()
                 print("Journal de navigation effacé.")

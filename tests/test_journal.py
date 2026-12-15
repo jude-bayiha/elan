@@ -25,6 +25,26 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 
 class JournalTest(unittest.TestCase):
+    def test_first_paint_bound_pairs_only_visible_timings_in_the_same_mode_and_schema(self):
+        self.assertTrue(journal.record(PAGE))
+        self.assertNotIn("plafond_affichage", journal.summary(paint_bounds=True)["modes"]["actif"])
+        rows = [
+            dict(ttfb_ms=10, fcp_ms=100), dict(ttfb_ms=200, fcp_ms=400),
+            dict(ttfb_ms=100, fcp_ms=120), dict(ttfb_ms=2, fcp_ms=100, onglet_masque=1),
+            dict(ttfb_ms=0, fcp_ms=100), dict(ttfb_ms=25, fcp_ms=0), dict(ttfb_ms=10, fcp_ms=9),
+            dict(ttfb_ms=5, fcp_ms=100, mode="temoin"), dict(ttfb_ms=25, fcp_ms=75, mode="temoin"),
+        ]
+        for timing in rows:
+            self.assertTrue(journal.record(dict(PAGE_V2, **timing)))
+        modes = journal.summary(paint_bounds=True)["modes"]
+        self.assertEqual(modes["actif"]["plafond_affichage"], dict(n=3, mediane=2, dix_fois=1))
+        self.assertEqual(modes["temoin"]["plafond_affichage"], dict(n=2, mediane=11.5, dix_fois=1))
+        self.assertNotIn("plafond_affichage", request("bilan")["modes"]["actif"])
+        output = subprocess.check_output([ELAN, "--stats"], text=True)
+        self.assertIn("plafond théorique médian ×2,00", output)
+        self.assertIn("Plafond ≥ ×10 sur 1/3", output)
+        self.assertIn("plafond théorique médian ×11,50", output)
+
     def test_medians_and_nearest_rank_share_the_same_sorted_sample(self):
         values = journal._Metrics(timings=("first",), including_zero=("dns",))
         values.add({"first": 0, "dns": 0})

@@ -430,13 +430,18 @@ def _lines():
     return (line for part in _snapshot() for line in part.splitlines())
 
 
+def _middle(ordered):
+    n = len(ordered)
+    return (ordered[(n - 1) // 2] + ordered[n // 2]) / 2
+
+
 def _periods(times):
     # These lists belong to the accumulator. Keep their sorted prefix
     # across reports so a few appended samples require only a short merge.
     times.sort()
     n = len(times)
     # Use the same order for the median and the nearest-rank percentile.
-    middle = round((times[(n - 1) // 2] + times[n // 2]) / 2) if n else None
+    middle = round(_middle(times)) if n else None
     return {"n": n, "mediane_ms": middle, "p90_ms": times[math.ceil(n * .9) - 1] if n else None}
 
 
@@ -465,7 +470,8 @@ def _labelled(counts, labels):
 
 
 class _Mode:
-    def __init__(self):
+    def __init__(self, paint_bounds):
+        self.bounds = [] if paint_bounds else None
         stages = ("ttfb_ms", "fcp_ms", "charge_ms")
         self.pages = self.foreground = self.over_budget = self.redirects = self.waits = 0
         self.page = _Metrics(("modules", "modules_anticipes", "mises_en_file", "reprises", "prioritaires",
@@ -493,6 +499,11 @@ class _Mode:
     def add_page(self, p):
         self.pages += 1
         self.page.add(p)
+        # Pair timings before aggregating. The two histograms can describe
+        # different pages, especially when a tab was hidden before paint.
+        if (self.bounds is not None and p.get("onglet_masque") == 0
+                and 0 < p["ttfb_ms"] <= p["fcp_ms"]):
+            self.bounds.append(p["fcp_ms"] / p["ttfb_ms"])
         self.over_budget += bool(p.get("hors_budget"))
         if "rendu" in p:
             self.render.add(p["rendu"])
@@ -527,6 +538,9 @@ class _Mode:
     def report(self, schema):
         result = {"pages": self.pages, "pages_hors_budget": self.over_budget, **self.page.report(),
                   "rendu": None, "decisions": None, "vues": None, "diagnostic": None}
+        if self.bounds:
+            result["plafond_affichage"] = dict(n=len(self.bounds), mediane=_middle(sorted(self.bounds)),
+                                               dix_fois=sum(x >= 10 for x in self.bounds))
         if schema >= 5:
             result["rendu"] = {**self.render.report(), "attentes_rendu": self.waits,
                                "familles": {k: group.report() for k, group in self.families.items()}}
@@ -548,13 +562,14 @@ class _Mode:
 
 
 class _Totals:
-    def __init__(self):
+    def __init__(self, *, paint_bounds=False):
+        self.paint_bounds = paint_bounds
         self.invalid = self.count = 0
         self.reset(1)
 
     def reset(self, schema):
         self.schema, self.older = schema, self.count
-        self.modes = {key: _Mode() for key in MODES}
+        self.modes = {key: _Mode(self.paint_bounds) for key in MODES}
         self.skips, self.secondary, self.outcomes = Counter(), Counter(), Counter()
         self.images = _Metrics(("requetes", "octets_lus", "octets_inseres"))
         self.external = self.added = self.late = self.stopped = 0
@@ -609,8 +624,8 @@ class _Totals:
                 "exclusions": _labelled(self.skips, SKIPS)}
 
 
-def summary():
-    totals = _Totals()
+def summary(*, paint_bounds=False):
+    totals = _Totals(paint_bounds=paint_bounds)
     totals.consume(_lines())
     return totals.report()
 
@@ -695,6 +710,10 @@ def display(report):
             if metric["n"]:
                 print(f"  {name} · médiane {metric['mediane_ms']} ms · "
                       f"p90 {metric['p90_ms']} ms · {metric['n']} mesures")
+        if bound := group.get("plafond_affichage"):
+            factor = f"{bound['mediane']:.2f}".replace(".", ",")
+            print(f"  Premier affichage à délai du premier octet constant · plafond théorique médian ×{factor}")
+            print(f"    Plafond ≥ ×10 sur {bound['dix_fois']}/{bound['n']} pages visibles avec les deux mesures")
         print(f"  {group['prechargements']} préchargements · {group['octets_visibles']} octets visibles")
         if group.get("diagnostic") and (group["pages"] or group["vues"]["nombre"] or
                 any(sum(group["diagnostic"][k].values()) for k in ("suite", "interrompue"))):
