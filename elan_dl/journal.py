@@ -426,141 +426,179 @@ def _periods(samples, include_zero=False):
     return {"n": n, "mediane_ms": middle, "p90_ms": times[math.ceil(n * .9) - 1] if n else None}
 
 
-def _render_summary(rows):
-    timings = {k: _periods(p["rendu"][k] for p in rows) for k in STAGES}
-    groups = {}
-    for key in FAMILIES:
-        items = [p["rendu"]["familles"][key] for p in rows]
-        totals = {k: sum(item[k] for item in items)
-                  for k in ("nombre", "avant", "inconnues", "octets", "anticipes")}
-        # Distinguish missing first paint from a zero duration.
-        values = [item["actif_ms"] for p, item in zip(rows, items) if p["fcp_ms"] and item["nombre"]]
-        groups[key] = {**totals, "actif_ms": _periods(values, include_zero=True),
-                       "fin_ms": _periods(i["fin_ms"] for i in items)}
-    return {**timings, "familles": groups, "tronque": sum(p["rendu"]["tronque"] for p in rows),
-            "html_octets": sum(p["rendu"]["html_octets"] for p in rows),
-            "attentes_rendu": sum(p["attentes_rendu"] for p in rows)}
+class _Metrics:
+    """Sum known fields and retain only the numbers needed for exact quantiles."""
+
+    def __init__(self, totals=(), timings=(), including_zero=()):
+        self.totals = dict.fromkeys(totals, 0)
+        self.timings = {key: [] for key in (*timings, *including_zero)}
+        self.including_zero = including_zero
+
+    def add(self, row):
+        for key in self.totals:
+            self.totals[key] += row.get(key, 0)
+        for key, values in self.timings.items():
+            value = row.get(key)
+            if value or (value == 0 and key in self.including_zero):
+                values.append(value)
+
+    def report(self):
+        return {**self.totals, **{key: _periods(values, include_zero=True) for key, values in self.timings.items()}}
 
 
-def _decision_summary(rows):
-    result = {}
-    for name in DEPENDENCIES:
-        items = [p["decisions"][name] for p in rows]
-        totals = {k: sum(item[k] for item in items) for k in DECISION_COUNTS}
-        totals["lancees"] = sum(p["rendu"]["familles"][name]["anticipes"] for p in rows)
-        for field, labels in (("exclusions", DEPENDENCY_SKIPS), ("non_lancees", NOT_SENT)):
-            reasons = Counter()
-            for item in items:
-                reasons.update(item[field])
-            totals[field] = {labels[k]: n for k, n in reasons.most_common()}
-        result[name] = totals
-    return result
+def _labelled(counts, labels):
+    return {labels[k]: n for k, n in counts.most_common()}
 
 
-def _view_summary(rows):
-    finished = [r for r in rows if r["issue"] == "stable"]
-    complete = [r for r in finished if not r["tronque"]]
-    return {"nombre": len(rows), "issues": dict(Counter(r["issue"] for r in rows)),
-            "documents": len({v["page"] for v in rows}),
-            "stable_complet_ms": _periods(r["stable_ms"] for r in complete),
-            "chevauchement_ms": _periods(r["chevauchement_ms"] for r in finished if r.get("donnees_chevauchees")),
-            **{k: sum(v.get(k, 0) for v in rows) for k in sorted(VIEW_EXTRA - {"chevauchement_ms"})},
-            **{k: _periods(r[k] for r in finished) for k in ("premier_ms", "controle_ms", "stable_ms")},
-            **{k: sum(r[k] for r in rows) for k in ("js", "modules", "css", "donnees", "octets_visibles",
-                                                     "attentes_images", "tronque", "ressources")},
-            **{k: _periods((r[k] for r in finished if r[family]), include_zero=True)
-               for k, family in (("actif_js_ms", "js"), ("actif_donnees_ms", "donnees"))}}
+class _Mode:
+    def __init__(self):
+        stages = ("ttfb_ms", "fcp_ms", "charge_ms")
+        self.pages = self.foreground = self.over_budget = self.redirects = self.waits = 0
+        self.page = _Metrics(("modules", "modules_anticipes", "mises_en_file", "reprises", "prioritaires",
+                              *sorted(COVERAGE), "prechargements", *sorted(BUDGET), "images_externes",
+                              "preconnexions", "retrouves", "onglet_masque", "tailles_nulles", "ressources",
+                              "octets_visibles"), (*stages, "controle_ms", "images_visibles_ms"),
+                             ("dns_ms", "connexion_ms", "attente_ms"))
+        self.visible = _Metrics(timings=stages)
+        self.nav = _Metrics(including_zero=(*NAV_TIMES, "attente_ms"))
+        self.hints = _Metrics(sorted(PREDICTION))
+        self.traffic = {key: _Metrics(TRAFFIC) for key in ("initial", "suite", "interrompue")}
+        self.render = _Metrics(("tronque", "html_octets"), STAGES)
+        self.families = {k: _Metrics(("nombre", "avant", "inconnues", "octets", "anticipes"),
+                                    ("fin_ms",), ("actif_ms",)) for k in FAMILIES}
+        self.choices = {k: _Metrics(DECISION_COUNTS) for k in DEPENDENCIES}
+        self.skipped = {k: Counter() for k in DEPENDENCIES}
+        self.not_sent = {k: Counter() for k in DEPENDENCIES}
+        self.documents = set()
+        self.issues = Counter()
+        self.views = _Metrics((*sorted(VIEW_EXTRA - {"chevauchement_ms"}), "js", "modules", "css",
+                               "donnees", "octets_visibles", "attentes_images", "tronque", "ressources"))
+        self.stable = _Metrics(timings=("premier_ms", "controle_ms", "stable_ms", "stable_complet_ms",
+                                        "chevauchement_ms"), including_zero=("actif_js_ms", "actif_donnees_ms"))
+
+    def add_page(self, p):
+        self.pages += 1
+        self.page.add(p)
+        self.over_budget += bool(p.get("hors_budget"))
+        if "rendu" in p:
+            self.render.add(p["rendu"])
+            self.waits += p["attentes_rendu"]
+            for k, row in p["rendu"]["familles"].items():
+                # Without a paint or a transfer, zero is not an observation.
+                active = row["actif_ms"] if p["fcp_ms"] and row["nombre"] else None
+                self.families[k].add(dict(row, actif_ms=active))
+        for k, row in p.get("decisions", {}).items():
+            self.choices[k].add(row)
+            self.skipped[k].update(row["exclusions"])
+            self.not_sent[k].update(row["non_lancees"])
+        if "navigation" in p:
+            self.traffic["initial"].add(p["trafic"])
+            self.hints.add(p["anticipation"])
+            if not p["onglet_masque"]:
+                self.foreground += 1
+                self.visible.add(p)
+            if p["navigation"]["mesuree"]:
+                self.redirects += p["navigation"]["redirections"]
+                self.nav.add(dict(p["navigation"], attente_ms=p["attente_ms"]))
+
+    def add_view(self, row):
+        self.issues[row["issue"]] += 1
+        self.documents.add(row["page"])
+        self.views.add(row)
+        if row["issue"] == "stable":
+            self.stable.add(dict(row, stable_complet_ms=None if row["tronque"] else row["stable_ms"],
+                                 actif_js_ms=row["actif_js_ms"] if row["js"] else None,
+                                 actif_donnees_ms=row["actif_donnees_ms"] if row["donnees"] else None))
+
+    def report(self, schema):
+        result = {"pages": self.pages, "pages_hors_budget": self.over_budget, **self.page.report(),
+                  "rendu": None, "decisions": None, "vues": None, "diagnostic": None}
+        if schema >= 5:
+            result["rendu"] = {**self.render.report(), "attentes_rendu": self.waits,
+                               "familles": {k: group.report() for k, group in self.families.items()}}
+        if schema >= 6:
+            result["decisions"] = {
+                k: {**group.report(), "lancees": self.families[k].totals["anticipes"],
+                    "exclusions": _labelled(self.skipped[k], DEPENDENCY_SKIPS),
+                    "non_lancees": _labelled(self.not_sent[k], NOT_SENT)}
+                for k, group in self.choices.items()}
+        if schema >= 7:
+            result["vues"] = {"nombre": sum(self.issues.values()), "issues": dict(self.issues),
+                              "documents": len(self.documents), **self.views.report(), **self.stable.report()}
+        if schema >= 8:
+            result["diagnostic"] = {**{k: group.report() for k, group in self.traffic.items()},
+                                    "navigation": self.nav.report(), "redirections": self.redirects,
+                                    "anticipation": self.hints.report(),
+                                    "premier_plan": {"pages": self.foreground, **self.visible.report()}}
+        return result
 
 
-def _diagnostic_summary(rows, activity):
-    def traffic(items):
-        return {k: sum(r["trafic"][k] for r in items) for k in TRAFFIC}
+class _Totals:
+    def __init__(self):
+        self.invalid = self.count = 0
+        self.reset(1)
 
-    nav = [r["navigation"] for r in rows if r["navigation"]["mesuree"]]
-    foreground = [r for r in rows if not r["onglet_masque"]]
-    return {"initial": traffic(rows),
-            **{phase: traffic([r for r in activity if r["phase"] == phase]) for phase in ("suite", "interrompue")},
-            "navigation": {**{k: _periods((r[k] for r in nav), include_zero=True) for k in NAV_TIMES},
-                           "attente_ms": _periods((p["attente_ms"] for p in rows if p["navigation"]["mesuree"]),
-                                                   include_zero=True)},
-            "redirections": sum(r["redirections"] for r in nav),
-            "anticipation": {k: sum(p["anticipation"][k] for p in rows) for k in sorted(PREDICTION)},
-            "premier_plan": {"pages": len(foreground),
-                             **{k: _periods(p[k] for p in foreground) for k in ("ttfb_ms", "fcp_ms", "charge_ms")}}}
+    def reset(self, schema):
+        self.schema, self.older = schema, self.count
+        self.modes = {key: _Mode() for key in MODES}
+        self.skips, self.secondary, self.outcomes = Counter(), Counter(), Counter()
+        self.images = _Metrics(("requetes", "octets_lus", "octets_inseres"))
+        self.external = self.added = self.late = self.stopped = 0
+
+    def consume(self, lines):
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                event = None
+            if not isinstance(event, dict) or not isinstance(event.pop("utc", None), str):
+                self.invalid += 1
+                continue
+            schema = event.pop("schema", None)
+            if type(schema) is not int or not valid(event) or schema != version(event):
+                self.invalid += 1
+                continue
+            if event["type"] == "demarrage":
+                continue
+            if schema > self.schema:
+                self.reset(schema)
+            self.count += 1
+            if schema < self.schema:
+                self.older += 1
+            elif event["type"] == "page":
+                self.modes[event["mode"]].add_page(event)
+                self.skips.update(event["exclusions"])
+                self.secondary.update(event.get("motifs_secondaires", {}))
+            elif event["type"] == "vue":
+                self.modes[event["mode"]].add_view(event)
+            elif event["type"] == "activite":
+                self.modes[event["mode"]].traffic[event["phase"]].add(event["trafic"])
+            elif event["type"] == "image":
+                self.images.add(event)
+                self.outcomes[event["issue"]] += 1
+                self.late += event.get("apres_bilan", 0)
+                self.external += int(event.get("externe", 0) and event["issue"] == "assemble")
+                self.added += int(event.get("nouvelle_admission", 0) and event["issue"] == "assemble")
+                self.stopped += event.get("temporisation", 0)
+
+    def report(self):
+        images = self.images.report()
+        return {"schema": self.schema, "anciens": self.older, "lignes_ignorees": self.invalid,
+                "modes": {key: mode.report(self.schema) for key, mode in self.modes.items()},
+                "images": sum(self.outcomes.values()) - self.outcomes["rapide"],
+                "assemblages": self.outcomes["assemble"], "externes_assemblees": self.external,
+                "temporisations": self.stopped, "rapides": self.outcomes["rapide"],
+                "nouveaux_assemblages": self.added, "images_apres_bilan": self.late,
+                "motifs_secondaires": _labelled(self.secondary, SKIPS), **images,
+                "octets_inutilises": images["octets_lus"] - images["octets_inseres"],
+                "replis": {OUTCOMES[k]: n for k, n in self.outcomes.most_common() if k not in ("assemble", "rapide")},
+                "exclusions": _labelled(self.skips, SKIPS)}
 
 
 def summary():
-    batches = {i: [] for i in range(1, 9)}
-    invalid = 0
-    for line in _lines():
-        try:
-            event = json.loads(line)
-        except (ValueError, RecursionError):
-            event = None
-        if not isinstance(event, dict) or not isinstance(event.pop("utc", None), str):
-            invalid += 1
-            continue
-        schema = event.pop("schema", None)
-        if type(schema) is not int or not valid(event) or schema != version(event):
-            invalid += 1
-            continue
-        if event["type"] != "demarrage":
-            batches[schema].append(event)
-    # Keep measurements from previous schema versions separate.
-    schema = max((key for key, rows in batches.items() if rows), default=1)
-    pages = {mode: [] for mode in MODES}
-    views = {mode: [] for mode in MODES}
-    activity = {mode: [] for mode in MODES}
-    skips, secondary, outcomes = Counter(), Counter(), Counter()
-    read = inserted = requests = external = stopped = added = late = 0
-    for event in batches[schema]:
-        if event["type"] == "page":
-            pages[event["mode"]].append(event)
-            skips.update(event["exclusions"])
-            secondary.update(event.get("motifs_secondaires", {}))
-        elif event["type"] == "vue":
-            views[event["mode"]].append(event)
-        elif event["type"] == "activite":
-            activity[event["mode"]].append(event)
-        elif event["type"] == "image":
-            late += event.get("apres_bilan", 0)
-            outcomes[event["issue"]] += 1
-            read += event["octets_lus"]
-            inserted += event["octets_inseres"]
-            requests += event["requetes"]
-            external += int(event.get("externe", 0) and event["issue"] == "assemble")
-            added += int(event.get("nouvelle_admission", 0) and event["issue"] == "assemble")
-            stopped += event.get("temporisation", 0)
-    modes = {mode: {"pages": len(rows),
-                    "diagnostic": _diagnostic_summary(rows, activity[mode]) if schema >= 8 else None,
-                    "vues": _view_summary(views[mode]) if schema >= 7 else None,
-                    "controle_ms": _periods(p.get("controle_ms", 0) for p in rows),
-                    "modules": sum(p.get("modules", 0) for p in rows),
-                    "modules_anticipes": sum(p.get("modules_anticipes", 0) for p in rows),
-                    "decisions": _decision_summary(rows) if schema >= 6 else None,
-                    "rendu": _render_summary(rows) if schema >= 5 else None,
-                    "images_visibles_ms": _periods(p.get("images_visibles_ms", 0) for p in rows),
-                    **{k: sum(p.get(k, 0) for p in rows) for k in ("mises_en_file", "reprises", "prioritaires", *sorted(COVERAGE))},
-                    **{k: _periods(p[k] for p in rows) for k in ("ttfb_ms", "fcp_ms", "charge_ms")},
-                    "prechargements": sum(p["prechargements"] for p in rows),
-                    "pages_hors_budget": sum(bool(p.get("hors_budget")) for p in rows),
-                    **{k: sum(p.get(k, 0) for p in rows) for k in sorted(BUDGET)},
-                    **{k: sum(p.get(k, 0) for p in rows) for k in
-                       ("images_externes", "preconnexions", "retrouves", "onglet_masque", "tailles_nulles", "ressources")},
-                    **{k: _periods((p[k] for p in rows if k in p), include_zero=True)
-                       for k in ("dns_ms", "connexion_ms", "attente_ms")},
-                    "octets_visibles": sum(p["octets_visibles"] for p in rows)}
-             for mode, rows in pages.items()}
-    return {"schema": schema, "anciens": sum(len(rows) for key, rows in batches.items() if key < schema),
-            "modes": modes, "images": sum(outcomes.values()) - outcomes["rapide"],
-            "assemblages": outcomes["assemble"], "externes_assemblees": external,
-            "temporisations": stopped, "rapides": outcomes["rapide"],
-            "nouveaux_assemblages": added, "images_apres_bilan": late,
-            "motifs_secondaires": {SKIPS[k]: n for k, n in secondary.most_common()},
-            "requetes": requests, "octets_lus": read, "octets_inseres": inserted,
-            "octets_inutilises": read - inserted, "lignes_ignorees": invalid,
-            "replis": {OUTCOMES[k]: n for k, n in outcomes.most_common() if k not in ("assemble", "rapide")},
-            "exclusions": {SKIPS[k]: n for k, n in skips.most_common()}}
+    totals = _Totals()
+    totals.consume(_lines())
+    return totals.report()
 
 
 def _display_diagnostics(data, views):

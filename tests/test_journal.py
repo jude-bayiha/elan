@@ -32,6 +32,30 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(journal._periods(reversed(range(11)), include_zero=True),
                          {"n": 11, "mediane_ms": 5, "p90_ms": 9})
 
+    def test_summary_changes_schema_without_mixing_modes_or_losing_bad_lines(self):
+        counts = dict.fromkeys(journal.TRAFFIC, 0)
+        late = dict(type="activite", mode="temoin", page=PAGE["page"], phase="suite",
+                    trafic=dict(counts, images=2))
+        view = dict(type="vue", mode="actif", page=PAGE["page"], issue="stable",
+                    **dict.fromkeys(journal.VIEW_COUNTS | journal.VIEW_EXTRA, 0))
+        view.update(duree_ms=700, premier_ms=100, stable_ms=500, ressources=1, js=1)
+        for record in (PAGE, IMAGE, PAGE_V2, PAGE, {"type": "demarrage"}, late, IMAGE_V2, late, view,
+                       dict(view, donnees=1, js=0, tronque=1, tronque_dom=1, stable_ms=300)):
+            self.assertTrue(journal.record(record))
+        with self.path.open("ab") as stream:
+            stream.write(b"broken\n")
+        result = journal.summary()
+        self.assertEqual((result["schema"], result["anciens"], result["images"], result["lignes_ignorees"]),
+                         (8, 5, 0, 1))
+        active, control = (result["modes"][name] for name in journal.MODES)
+        self.assertEqual(active["diagnostic"]["suite"]["images"], 0)
+        self.assertEqual(control["diagnostic"]["suite"]["images"], 4)
+        self.assertEqual(active["vues"]["documents"], 1)
+        self.assertEqual(active["vues"]["stable_complet_ms"]["mediane_ms"], 500)
+        self.assertEqual(active["vues"]["stable_ms"]["mediane_ms"], 400)
+        for key in ("actif_js_ms", "actif_donnees_ms"):
+            self.assertEqual(active["vues"][key], {"n": 1, "mediane_ms": 0, "p90_ms": 0})
+
     def test_request_batches_and_preexisting_data_are_separate(self):
         counts = dict.fromkeys(journal.TRAFFIC, 0)
         activity = dict(type="activite", page=PAGE["page"], mode="actif", phase="suite",
