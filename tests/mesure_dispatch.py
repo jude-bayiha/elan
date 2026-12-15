@@ -73,6 +73,18 @@ def statistics(rows):
     return summary
 
 
+def fingerprint(browser, h2_version):
+    digest = hashlib.sha256(json.dumps([browser, h2_version, sys.version.split()[0]]).encode())
+    sources = [ROOT / "firefox" / name for name in FILES]
+    sources += [ROOT / "elan", ROOT / "installer.py", *sorted((ROOT / "elan_dl").glob("*.py"))]
+    sources += [ROOT / "tests" / name for name in ("firefox_demo.py", "dispatch.py", "http2_fixture.py",
+                                                   "mesure_dispatch.py", "debit.py")]
+    for path in sources:
+        digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--work-dir", type=Path, help="reuse completed samples from an identical local build")
@@ -80,13 +92,8 @@ def main():
     import h2  # Optional dependency only for the full benchmark.
     version = json.loads((ROOT / "firefox/manifest.json").read_text())["version"]
     browser = subprocess.check_output(["firefox", "--version"], text=True).strip()
-    digest = hashlib.sha256((browser + h2.__version__).encode())
-    sources = [ROOT / "firefox" / name for name in FILES]
-    sources += [ROOT / "tests" / name for name in ("firefox_demo.py", "dispatch.py", "http2_fixture.py",
-                                                   "mesure_dispatch.py", "debit.py")]
-    for path in sources:
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
-    cache = args.work_dir / digest.hexdigest() if args.work_dir else None
+    digest = fingerprint(browser, h2.__version__)
+    cache = args.work_dir / digest if args.work_dir else None
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -104,11 +111,16 @@ def main():
         print(json.dumps(row), file=sys.stderr, flush=True)
         rows.append(row)
     assert [(row["case"], row["group"], row["arm"]) for row in rows] == list(schedule())
-    selected = lambda name: [row for row in rows if row["case"] == name and row["group"]]
+    assert digest == fingerprint(browser, h2.__version__), "Source files changed during the benchmark"
+
+    def selected(name):
+        return [row for row in rows if row["case"] == name and row["group"]]
+
     assert {row["body_bytes"] for row in selected("open8")} == {row["body_bytes"] for row in selected("heavy")}
     assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.THUMBNAILS}) == 1
     report = {
-        "extension": version, "browser": browser, "h2": h2.__version__, "source_fingerprint": digest.hexdigest(),
+        "extension": version, "browser": browser, "h2": h2.__version__, "python": sys.version.split()[0],
+        "source_fingerprint": digest,
         "method": "Loopback HTTPS. Fresh disposable profiles. All arms use the same browser preferences in each case. "
                   "Group 0 contains functional checks. Other groups use all permutations of three arms or alternate "
                   "two arms. Times in milliseconds from a scripted link activation. No site or extension hints. "
