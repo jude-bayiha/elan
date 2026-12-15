@@ -30,6 +30,8 @@ Run the short checks separately. The first two use the same gallery with and wit
 
 ```bash
 python3 -m tests.firefox_demo --https --zip dispatch-last-default dispatch-last-active
+python3 -m tests.firefox_demo --https --zip dispatch-responsive8-active dispatch-responsive8-control responsive
+python3 -m tests.firefox_demo --https --zip dispatch-front8-active dispatch-mixed8-active dispatch-back8-active
 python3 -m tests.firefox_demo --https --zip dispatch-route-control dispatch-route-active
 python3 -m tests.firefox_demo --https --zip dispatch-empty-active dispatch-unplaced-active dispatch-stall-active
 python3 -m tests.firefox_demo --https --zip cdn-pages-demand cdn-pages-demand-repeat cdn-pages
@@ -45,10 +47,9 @@ For the full series, use a quiet machine. The [HTTP/2 fixture](../tests/http2_fi
 python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install h2==4.3.0
 .venv/bin/python -m tests.mesure_dispatch > /tmp/elan-dispatch.json
-python3 -m tests.mesure_miniatures > /tmp/elan-thumbnails.json
 ```
 
-[The main series](../tests/mesure_dispatch.py) runs six trials per arm with fresh profiles, no cached images and the same server clock in all arms. It alternates two arms or uses all six permutations of three arms. Five group-zero functional checks are excluded from the medians. Standard error prints each sample. An optional `--work-dir` reuses results under a fingerprint of the browser version, extension package, HTTP/2 library and main fixture files. Omit this option for an independent run.
+[The main series](../tests/mesure_dispatch.py) runs 246 trials across 17 cases (six trials per arm) with fresh profiles, no cached images and the same server clock in all arms. It alternates two arms or uses all six permutations of three arms. Seven additional group-zero functional checks bring the total to 253 runs. They are excluded from the medians. Standard error prints each sample. An optional `--work-dir` reuses results under a fingerprint of the Firefox and Python versions, extension package, native helper, HTTP/2 library and main fixture files. Omit this option for an independent run.
 
 | Arm | Configuration |
 | --- | --- |
@@ -57,11 +58,11 @@ python3 -m tests.mesure_miniatures > /tmp/elan-thumbnails.json
 | `control` | Same grant, active measurements with scheduling and acceleration suspended |
 | `default` | Unmodified ZIP, no optional grant, hints off |
 
-**Timing.** The clock starts at the scripted click. `selected_ms` ends after the target image's load event and successful decode. `ready_ms` measures the moment a script, JSON response or computed CSS property enables a button. `paint_ms` is first contentful paint. `largest_ms` is the provisional largest contentful paint reported 350 ms after all images decode. `load_ms` ends at the navigation load event and `all_ms` at the last decoded image. The dynamic case inserts its images 400 ms after a timer starts and changes the route with `pushState`, so the initial load event can precede every image. `first_ms` and `selected_start_ms` are server observations relative to receipt of the document request. With six trials the nearest-rank p90 equals the maximum.
+**Timing.** The clock starts at the scripted click. `selected_ms` ends after the target image's load event and successful decode. `ready_ms` measures the moment a script, JSON response or computed CSS property enables a button. `paint_ms` is first contentful paint. `largest_ms` is the provisional largest contentful paint reported 350 ms after all images decode. `load_ms` ends at the navigation load event and `all_ms` at the last decoded image. The dynamic case inserts its images 400 ms after a timer starts and changes the route with `pushState`, so the initial load event can precede every image. `first_ms` and `selected_start_ms` are server observations relative to receipt of the document request. In application cases `asset_sent_ms` is the end of the server's application response and `first_image_ms` marks receipt of the first image request on the same clock. With six trials the nearest-rank p90 equals the maximum.
 
 **Link model.** The HTML, images and app asset share a 500,000 B/s clock in 4,096-byte blocks. The server waits 60 ms before the document and each asset response. Each file is uncached. Header, TLS and warm-up bytes are outside the body count. The fast case uses 12,500,000 B/s with no image delay. The stall case delays visible headers by 1,800 ms. HTTP/2 uses one connection with equal treatment of active streams. Real CDNs, caches, congestion control, connection reuse, loss and browser priorities can change these outcomes.
 
-**Placement.** The normal case places one visible 160 × 128 image after nineteen other images of the same size. Stress cases put six or eight much larger images (1,024 × 512, about 1.5 MiB each) ahead of that small image. The seven-image page is identical with both connection limits. The [thumbnail series](../tests/mesure_miniatures.py) moves four visible boxes to the front, middle and end of 28 small GETs. It checks their positions and times the last visible decode. All three variants have equal body sizes.
+**Placement.** The normal case places one visible 160 × 128 image after nineteen other images of the same size. Stress cases put six or eight much larger images (1,024 × 512, about 1.5 MiB each) ahead of that small image. The seven-image page is identical with both connection limits. The same fixture moves four visible boxes to the front, middle and end of 28 small GETs. It checks their positions and times the last visible decode. All three variants have equal body sizes.
 
 ## Execution inside the native helper
 
