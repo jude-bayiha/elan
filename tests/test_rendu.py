@@ -58,6 +58,51 @@ assert(key("") === key("#lecture") && key("#/articles") !== key("#/details"));
 assert(key("#!/one") !== key("#!/two") && key("","?p=1") !== key("","?p=2"));
 """)
 
+    def test_burst_limits_and_pending_mutations_are_counted_separately(self):
+        self.check("""
+let now=1000, onResource, onMutation, onMessage, frame, measured;
+const listeners={}, document={hidden:false, addEventListener(){}, querySelectorAll(){return [];}};
+const location={pathname:"/", search:"", hash:""};
+const addEventListener=(type,fn)=>{listeners[type]=fn;};
+const performance={now:()=>now,timeOrigin:0};
+const setTimeout=()=>1, clearTimeout=()=>{}, cancelAnimationFrame=()=>{};
+const requestAnimationFrame=fn=>{frame=fn;return 1;};
+const AbortController=class {abort(){}};
+const Node={ELEMENT_NODE:1,COMMENT_NODE:8};
+const MutationObserver=class {
+  constructor(fn){onMutation=fn;} observe(){} takeRecords(){return [];} disconnect(){}
+};
+globalThis.PerformanceObserver=class {
+  constructor(fn){onResource=fn;} observe(){} takeRecords(){return [];} disconnect(){}
+};
+globalThis.PerformanceObserver.supportedEntryTypes=["resource"];
+const browser={runtime:{id:"test", onMessage:{addListener(fn){onMessage=fn;}, removeListener(){}},
+  sendMessage(m){if(m.op==="view-end") measured=m.measurement;return Promise.resolve(true);}}};
+function measure(nodes,requests,drain) {
+  ElanViews.watch("doc",()=>true,[item("secret","fetch",now-310,now-10)]);
+  location.pathname+="a";
+  listeners.popstate();
+  now+=20;
+  onMutation([{addedNodes:Array.from({length:nodes},()=>({nodeType:1,closest:()=>null,
+    isConnected:true,querySelectorAll:()=>[]}))}]);
+  if(drain) while(frame) {const next=frame;frame=null;next();}
+  onResource({getEntries:()=>Array(requests).fill(item("secret","fetch",now-5,now,12))});
+  now+=20;
+  onMessage({op:"view-stop",page:"doc"},{id:"test"});
+  assert(measured.donnees_recentes===1 && !JSON.stringify(measured).includes("secret"));
+  assert(measured.ressources===Math.min(512,requests));
+  return measured;
+}
+const full=measure(512,512,true);
+assert(!full.tronque && full.premier_ms===20);
+const network=measure(1,513,true);
+assert(network.tronque && network.tronque_reseau && !network.tronque_dom);
+const dom=measure(513,1,true);
+assert(dom.tronque && dom.tronque_dom && !dom.tronque_reseau);
+const pending=measure(12,1,false);
+assert(pending.tronque && pending.tronque_dom && !pending.tronque_reseau);
+""")
+
     def test_data_that_crosses_a_route_change_has_its_own_window(self):
         self.check("""
 const rows = [item("early","fetch",200,1130), item("overlap","fetch",600,1080,100),
