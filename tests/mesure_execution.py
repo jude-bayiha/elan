@@ -1,4 +1,5 @@
 """Compare the installed helper to Élan 0.10.0 over the real native messaging pipes."""
+import argparse
 import io
 import json
 from math import ceil
@@ -75,12 +76,7 @@ def elapsed(start):
     return round((perf_counter_ns() - start) / 1e6, 4)
 
 
-def run(install_info, count, parts):
-    helper, env, folder = install_info
-    for part, name in zip(parts, (journal.PREVIOUS, journal.CURRENT)):
-        path = folder / name
-        path.write_bytes(part)
-        path.chmod(0o600)
+def messenger(proc):
     seq = 0
 
     def ask(op, **kw):
@@ -94,8 +90,38 @@ def run(install_info, count, parts):
         assert answer["id"] == seq and answer["value"]
         return answer["value"]
 
+    return ask
+
+
+def read_local(install_info):
+    # Only the read-only path points at the user's actual state directory.
+    helper, env, _ = install_info
+    local = dict(env, XDG_STATE_HOME=str(journal.path().parent.parent))
+    start = perf_counter_ns()
+    with subprocess.Popen([helper], env=local, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        ask = messenger(proc)
+        ask("ping")
+        first = ask("bilan")
+        cold = elapsed(start)
+        tick = perf_counter_ns()
+        again = ask("bilan")
+        warm = elapsed(tick)
+        if first != again:
+            raise RuntimeError("Journal changed between reads. Repeat with browsing paused.")
+        proc.stdin.close()
+        assert proc.wait(timeout=5) == 0
+    return dict(launch_to_report_ms=cold, repeated_summary_ms=warm), first
+
+
+def run(install_info, count, parts):
+    helper, env, folder = install_info
+    for part, name in zip(parts, (journal.PREVIOUS, journal.CURRENT)):
+        path = folder / name
+        path.write_bytes(part)
+        path.chmod(0o600)
     start = perf_counter_ns()
     with subprocess.Popen([helper], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        ask = messenger(proc)
         ask("ping")
         ready = elapsed(start)
         ask("journal", event={"type": "demarrage"})
@@ -127,15 +153,19 @@ def run(install_info, count, parts):
 
 
 def measure(installs, count, pairs=PAIRS):
-    parts = logs(count)
+    parts = logs(count) if count is not None else None
     rows = []
+    reference = None
     for pair in range(1, pairs + 1):
-        reference = None
         for name in list(installs)[::1 if pair % 2 else -1]:
-            sample, results = run(installs[name], count, parts)
+            if parts is None:
+                sample, results = read_local(installs[name])
+            else:
+                sample, results = run(installs[name], count, parts)
             if reference is None:
                 reference = results
-            assert reference == results, "The two complete reports must match"
+            if reference != results:
+                raise RuntimeError("Reports differ or the journal changed during the test.")
             row = dict(pair=pair, version=name, **sample)
             print(json.dumps(row), file=sys.stderr, flush=True)
             rows.append(row)
@@ -147,12 +177,22 @@ def measure(installs, count, pairs=PAIRS):
             values[name] = {"median_ms": round(median(times), 4), "p90_ms": times[ceil(pairs * .9) - 1]}
         values["ratio"] = round(values["previous"]["median_ms"] / values["candidate"]["median_ms"], 2)
         metrics[key] = values
+    if parts is None:
+        return dict(metrics=metrics, samples=rows)
     return dict(pages=count, input_bytes=sum(map(len, parts)), metrics=metrics, samples=rows)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local", action="store_true", help="time read-only reports on the existing local journal")
+    args = parser.parse_args()
+    if args.local and not journal.path().is_file():
+        parser.error("No current local journal.")
     with TemporaryDirectory() as root:
         installs = {key: install(Path(root), key == "previous") for key in ("previous", "candidate")}
+        if args.local:
+            print(json.dumps(dict(baseline=BASE, pairs=PAIRS, local=measure(installs, None)), indent=2))
+            return
         print(json.dumps(dict(baseline=BASE, python=subprocess.check_output(
             ["/usr/bin/python3", "--version"], text=True).strip(), pairs=PAIRS,
             protocol="Fresh processes, alternating order, synthetic local files. All times include the native "

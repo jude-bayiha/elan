@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -376,6 +377,28 @@ class JournalTest(unittest.TestCase):
         subprocess.run([ELAN, "--effacer-journal"], check=True, capture_output=True)
         self.assertFalse(self.path.exists() or self.previous.exists())
         self.assertEqual(journal.summary()["images"], 0)
+
+    def test_local_timing_experiment_only_reads_both_logs_and_emits_times(self):
+        from .mesure_execution import measure
+
+        self.assertTrue(journal.record(PAGE_V2))
+        self.path.replace(self.previous)
+        self.assertTrue(journal.record(dict(PAGE_V2, mode="temoin")))
+        before = journal._snapshot()
+        with tempfile.TemporaryDirectory() as root:
+            host = Path(root) / "host"
+            host.write_text(f"#!/bin/sh\nexec {shlex.quote(str(ELAN))} --hote-navigation\n")
+            host.chmod(0o700)
+            spec = (host, dict(os.environ, XDG_STATE_HOME=root), Path(root))
+            with patch("sys.stderr") as progress:
+                report = measure(dict(previous=spec, candidate=spec), None, pairs=1)
+        self.assertEqual(journal._snapshot(), before)
+        self.assertEqual(spec[1]["XDG_STATE_HOME"], root)
+        self.assertEqual(set(report), {"metrics", "samples"})
+        self.assertEqual(len(report["samples"]), 2)
+        for row in report["samples"]:
+            self.assertEqual(set(row), {"version", "pair", "launch_to_report_ms", "repeated_summary_ms"})
+            progress.write.assert_any_call(json.dumps(row))
 
     def test_sequential_reader_validates_only_new_rows_and_returns_fresh_results(self):
         first = journal.SummaryReader()
