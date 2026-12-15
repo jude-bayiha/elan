@@ -22,6 +22,83 @@ python3 -m tests.firefox_demo --https --zip shared-control shared shared shared-
 
 The `--zip` harness installs a temporary extension through Marionette on a loopback address. It avoids the dedicated launcher's debugging preferences and HTTP/1.1 connection increase. Most scenarios add probes to their disposable copy. The ZIP for everyday use contains no test instrumentation.
 
+## Execution inside the native helper
+
+Use a full checkout containing [the 0.10.0 baseline](https://github.com/jude-bayiha/elan/commit/1e96069f2bb61d366070ddf993698d500b68ef34). Run the [helper benchmark](../tests/mesure_execution.py) on an idle machine.
+
+```bash
+python3 -m tests.mesure_execution
+```
+
+The runner installs each revision under its own temporary home directory. It uses ten alternating pairs per log size. Every run starts a new process, checks readiness, writes a startup record, plans and verifies a range, requests the first report, repeats it, then records one page and requests another report. The runs use synthetic schema 8 data with 100 pages in one file or 1,000 across two files. Each request includes both native messaging pipes and decoding the response. All fields must agree before and after the append. The test excludes panel rendering, network traffic and time inside a website.
+
+[Packaged helper results](../mesures/execution-010.json) with system Python 3.15.2. Each timing cell gives the median and nearest-rank p90 in milliseconds. The factor divides the baseline median by the updated median before rounding.
+
+| Pages | Operation | 0.10.0 | Updated | Factor |
+| ---: | --- | ---: | ---: | ---: |
+| 100 | Process launch through verification | 176.56 / 186.22 | 48.87 / 50.71 | 3.61× |
+| 100 | First report | 17.98 / 21.15 | 21.36 / 27.70 | 0.84× |
+| 100 | Repeat report | 16.30 / 17.65 | 1.37 / 1.50 | 11.86× |
+| 100 | Write one page and report | 20.27 / 21.85 | 1.89 / 2.31 | 10.72× |
+| 1,000 | Process launch through verification | 169.86 / 187.52 | 52.27 / 60.10 | 3.25× |
+| 1,000 | First report | 188.71 / 201.72 | 161.10 / 173.20 | 1.17× |
+| 1,000 | Repeat report | 181.49 / 191.29 | 4.94 / 5.40 | 36.70× |
+| 1,000 | Write one page and report | 179.14 / 185.41 | 5.65 / 6.19 | 31.68× |
+
+The network-free helper can start without importing the downloader or site packages. [Incremental reporting](firefox.md#how-reports-stay-up-to-date) reuses validated totals across requests on one connection. On 100 pages, building the first report took 3.38 ms longer in this run. The repeat gains apply to **Bilan** requests on the same connection. Page rendering is asynchronous with respect to logging.
+
+To measure your own log, pause browsing and run `python3 -m tests.mesure_execution --local` from a trusted checkout. Both helpers read the existing files directly. This variant sends only a ping and two report requests per process. It measures launch through the first report and then the second request alone. It outputs timings and experimental metadata locally and aborts if the reports differ. Keep personal results out of the repository.
+
+## Finding a visible control
+
+Run `python3 -m tests.controles` from the same checkout. The [fixture](../tests/controles.py) exposes the two versions of the private detector to the same disposable Firefox page. It uses real DOM queries and the extension's visibility predicate, with ten alternating pairs per layout. Batches are calibrated separately for clock resolution. Sixteen additional markup cases check the expected answers on both a subtree and the document. The benchmark isolates the function in the page context. It excludes extension messaging, browser isolation overhead, page rendering and application startup.
+
+[Firefox 162 results](../mesures/controles-010.json) in microseconds per call. Each cell gives the median and p90 of the ten batch averages.
+
+| Layout | Elements | 0.10.0 | Updated |
+| --- | ---: | ---: | ---: |
+| Small group | 40 | 8 / 14.5 | 3.38 / 5 |
+| First link visible | 5,600 | 742.5 / 810 | 3.44 / 3.44 |
+| Disabled button before the links | 5,601 | 822.5 / 1,005 | 6.17 / 6.56 |
+| First 40 links hidden | 5,601 | 850 / 960 | 162.5 / 165 |
+| First two controls far apart | 5,701 | 840 / 1,005 | 697.5 / 855 |
+| Only link at the end | 5,601 | 705 / 835 | 625 / 695 |
+| No controls | 6,300 | 837.5 / 895 | 742.5 / 810 |
+
+The detector can now finish at the first eligible element and walk nearby controls without allocating every match. It still checks at most 40 controls. A gap of twelve unrelated elements returns the search to the selector engine. The large ratio for a visible first link saves about 0.74 ms per call on this layout.
+
+## Click to first paint
+
+The [local site](../tests/document.py) explores how early work changes the time a reader waits *after* a click. **The test site supplies the hints.** The ordinary extension runs unchanged in every arm. Élan does not predict or request the next HTML document on real sites.
+
+```bash
+python3 -m tests.mesure_document
+python3 -m tests.firefox_demo --https --zip html-early-direct html-early html-miss html-no-store
+python3 -m tests.firefox_demo --https --zip html-cookie html-omit html-disabled
+```
+
+The [runner](../tests/mesure_document.py) starts a fresh Firefox profile for each of 50 HTTPS visits and seven separate checks. The five main scenarios each occupy every position twice. They share the same simulated 4 Mbit/s body limit per session. The site delays a 24 KiB article by 1,200 ms and an optional 96 KiB blocking script by 200 ms. A [prefetch hint](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/prefetch) is inserted 250 ms after the landing page loads in the relevant arms. A scripted click follows at 2,400 ms in all five arms. A second scripted click at article load checks that the button responds. The runner validates content, script execution, foreground state, timing agreement with the journal and zero extension preloads.
+
+Click timings use a shared clock across navigations. Session timings include the landing page and reading delay. Body counts are successful server writes for destination files, including abandoned and unused requests. They exclude TLS, headers, the fixed landing page and the test harness. A cancelled request can send only part of a body. Treat each separate check as a behavior probe.
+
+[Firefox 162 samples](../mesures/document-010.json) with Élan 0.10.0. Durations are in milliseconds. Each cell is a median across ten fresh profiles unless marked p90.
+
+| Target | Site prepares | Click to FCP | p90 | Click to button response | Landing to target FCP | Target bodies |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Article | Nothing | 1,258 | 1,273 | 1,272 | 3,736 | 24 KiB |
+| Article | HTML | 48.5 | 70 | 45 | 2,523.5 | 24 KiB |
+| Article with script | Nothing | 1,684 | 1,694 | 1,679 | 4,161 | 120 KiB |
+| Article with script | HTML | 483.5 | 497 | 476.5 | 2,959.5 | 120 KiB |
+| Article with script | HTML and script | 84.5 | 97 | 82 | 2,561.5 | 120 KiB |
+
+Preparing both resources cut the median post-click wait by a factor of 19.9. The median elapsed time from the landing navigation fell by 38.4%. The correct prediction moved transfers into reading time. Every main visit fetched each file exactly once. These cases assume a known destination, cacheable responses, enough time before the click and no competing work. The script sets a flag and has minimal execution cost.
+
+The separate cases illustrate why speculative document requests remain confined to this fixture.
+
+- A wrong prediction transferred 48 KiB for a 24 KiB article. With `no-store`, Firefox abandoned the hinted response after 8 KiB of server writes and fetched the 24 KiB again.
+- A click at 500 ms started a second request. The server completed only one body. Click to paint took 1,256 ms against 1,245 ms without hints. Disabling Firefox prefetch yielded one ordinary request.
+- A same-origin hint marked `crossorigin="anonymous"` still carried a synthetic HTTP-only cookie. A [fetch with omitted credentials](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit#credentials) withheld the cookie, then navigation sent it and needed a second full transfer. Treat a speculative request as a real visit to the server. Browser behavior may vary.
+
 ## Private gallery coverage
 
 The [traffic test](../tests/traffic.py) installs the unmodified ZIP and waits for the native host before navigating. A private HTTPS page sets a test cookie and loads 20 images, a script through a redirect, a frame with its own script and styles, and an initial data request. The page starts more downloads and sends two POST requests after the initial report.

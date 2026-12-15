@@ -25,6 +25,7 @@ Validate measurements against control mode. Publish aggregate synthetic results 
 
 - [x] Break down time before sending the main request and try anonymous preconnections while awaiting HTML.
 - [x] Verify bounded cross-path reuse of public stylesheets and versioned scripts, including the cost of a miss.
+- [x] Isolate [next-document preparation](docs/benchmarks.md#click-to-first-paint) on a local site. Measure the full session, unused bytes, credential handling and early clicks.
 - [ ] Isolate the effect of preconnections with cold TLS connections, realistic latency and a warm-cache control.
 - [x] Give HTML, styles, fonts and scripts bounded priority. Measure the cost of preloading late dependencies.
 - [x] Preload simple versioned public modules and defer additional image ranges during internal navigation.
