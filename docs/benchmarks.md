@@ -37,10 +37,13 @@ python3 -m tests.firefox_demo --https --zip dispatch-route-control dispatch-rout
 python3 -m tests.firefox_demo --https --zip dispatch-empty-active dispatch-unplaced-active dispatch-stall-active
 python3 -m tests.firefox_demo --https --zip cdn-pages-demand cdn-pages-demand-repeat cdn-pages
 python3 -m tests.permission_cycle
+python3 -m tests.permission_cycle --stress
 python3 -m tests.navigation_signal
 ```
 
-[The permission check](../tests/permission_cycle.py) installs an unmodified ZIP, opens the extension's own panel and clicks its checkbox twice. Only this headless process enables Marionette access to extension pages. Only its disposable profile simulates acceptance of Firefox's permission prompt. A reload verifies the state, then a new gallery verifies the effect of granting and revoking. [The navigation check](../tests/navigation_signal.py) instruments a temporary copy. It compares the notice with the browser's document and image callbacks, checks an untrusted event, exercises a client-side transition, and runs with the Navigation API absent. An earlier callback establishes ordering. It does not measure time saved.
+[The permission check](../tests/permission_cycle.py) installs an unmodified ZIP, opens the extension's own panel and clicks its checkbox twice. Only this headless process enables Marionette access to extension pages. Only its disposable profile simulates acceptance of Firefox's permission prompt. A reload verifies the state, then a new gallery verifies the effect of granting and revoking. The optional `--stress` run repeats this sequence on the eight-slot gallery and all three large-file scenarios. Both visits use the same profile, so the times are functional checks and do not enter the matched series.
+
+[The navigation check](../tests/navigation_signal.py) instruments a temporary copy. It compares the notice with the browser's document and image callbacks, checks an untrusted event, exercises a client-side transition, and runs with the Navigation API absent. An earlier callback establishes ordering. It does not measure time saved.
 
 For the full series, use a quiet machine. The [HTTP/2 fixture](../tests/http2_fixture.py) needs the optional `h2` package. Run the article checks after installing this dependency. The HTTP/1.1 cases require only the usual project dependencies. Run one command at a time.
 
@@ -49,6 +52,7 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install h2==4.3.0
 .venv/bin/python -m tests.firefox_demo --https --zip dispatch-article8-active dispatch-articlefarh2-active
 .venv/bin/python -m tests.mesure_dispatch > /tmp/elan-dispatch.json
+.venv/bin/python -m tests.mesure_connexions > /tmp/elan-limits.json
 ```
 
 [The main series](../tests/mesure_dispatch.py) runs 354 trials across 23 cases (six trials per arm) with fresh profiles and the same server clock in all arms. It alternates two arms or uses all six permutations of three arms. Seven additional group-zero functional checks bring the total to 361 runs. They are excluded from the medians. Standard error prints each sample. An optional `--work-dir` reuses results under a fingerprint of the Firefox and Python versions, extension package, native helper, HTTP/2 library and main fixture files. Omit this option for an independent run.
@@ -71,6 +75,12 @@ python3 -m venv --system-site-packages .venv
 **Article.** Four cases combine a render-blocking stylesheet, a deferred script, a JSON fetch and twenty photos. The script checks the returned data and computed style, attaches a handler and enables a button. The center of the button must pass hit testing before the script clicks it. Only the handler can record `ready_ms`. Each sample records `both_ms` as the later of this event and the visible photo's decode. The median is calculated from those paired times. `asset_ends_ms` records server completion of CSS, script and JSON in that order. The first file index is −1 for the stylesheet, −2 for the script and −3 for JSON.
 
 The same article uses eight HTTP/1.1 slots (`article8`, `articlefar8`) or a single HTTP/2 connection (`articleh2`, `articlefarh2`). The two `far` cases impose a 400 ms delay on the HTML and every response in place of 60 ms. These are controlled response delays. They do not emulate TLS setup, variable radio conditions or packet loss.
+
+### Firefox connection limits
+
+[The limit experiment](../tests/mesure_connexions.py) uses the same server and ZIP. Only the disposable profile's `network.http.max-persistent-connections-per-server` preference changes within each case and mode. The case names retain the original fixture names. The recorded `limit` overrides the numeric suffix. Four blocks test 8, 9, 10 and 12 in a balanced order. Each limit occupies every position once and precedes each other limit once. Each pair compares Firefox alone with priority enabled. The pair order reverses in alternate blocks. This makes 128 fresh profiles across four scenarios, with four samples per limit and mode.
+
+`peak_images` counts image responses in progress together on the server, including time waiting to send headers. It can include multiple streams of one HTTP/2 connection. The runner checks that all limits and both modes received the same files and byte counts within each scenario. `selected_start_ms` measures when the server received the target request relative to the document request. The user-facing times still start at the scripted click.
 
 ## Execution inside the native helper
 

@@ -14,7 +14,9 @@ To update a prepared ZIP, run `./installer.py` and then `./installer.py --actual
 
 Repeat [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) after restarting stable Firefox because this prototype is unsigned. The usual profile opens no external debugging endpoint.
 
-A separate setting allows up to eight persistent connections per HTTP/1.1 server at the next normal startup. Setup creates a single-setting `user.js` only if that file and any customization of this preference are absent. Firefox manages `prefs.js`. The setting leaves HTTP/2, HTTP/3 and Wi-Fi capacity unchanged.
+A separate setting sets the ordinary HTTP/1.1 connection limit to eight per server at the next normal startup. Setup creates a single-setting `user.js` only if that file and any customization of this preference are absent. Firefox manages `prefs.js`. The setting leaves HTTP/2, HTTP/3 and Wi-Fi capacity unchanged.
+
+Raising [Firefox's per-server limit](https://github.com/mozilla-firefox/firefox/blob/main/modules/libpref/init/all.js#L1031-L1038) can help if a useful request would otherwise be queued. All slots may still go to lower-priority images. Additional transfers share the available bandwidth. [HTTP/2 and HTTP/3](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Evolution_of_HTTP) multiplex requests. See the [controlled comparison](benchmarks.md#firefox-connection-limits). Élan's checkbox leaves this preference alone. If setup created `user.js`, Firefox [reads it again on startup](https://firefox-source-docs.mozilla.org/modules/libpref/index.html).
 
 To stop, remove the temporary add-on or quit Firefox. To remove the ZIP, shortcut and startup setting, run `./installer.py --retirer-profil-principal`. Files changed since setup are preserved. If Firefox has already saved the value 8, reset `network.http.max-persistent-connections-per-server` in `about:config` after removal. The dedicated profile and downloader remain available.
 
