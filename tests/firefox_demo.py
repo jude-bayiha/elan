@@ -20,7 +20,7 @@ import zlib
 
 from elan_dl import firefox, profil_principal
 from .debit import Pacer
-from . import document, navigation, rendu, traffic
+from . import dispatch, document, navigation, rendu, traffic
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +117,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        if self.server.scenario in dispatch.MODES:
+            return dispatch.serve(self)
         if self.server.scenario in document.MODES:
             return document.serve(self)
         if self.server.scenario == "traffic":
@@ -138,6 +140,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         scenario = self.server.scenario
+        if scenario in dispatch.MODES:
+            return dispatch.serve(self)
         if scenario in document.MODES:
             return document.serve(self)
         if scenario == "traffic":
@@ -397,7 +401,7 @@ def tls(server, d, profile):
     server.socket = context.wrap_socket(server.socket, server_side=True)
 
 
-def launch_zip(d, extension, env, options, output, initial_url="about:blank"):
+def launch_zip(d, extension, env, options, output, initial_url="about:blank", *, install=True):
     """Load the ZIP via Marionette in the disposable profile without launcher settings."""
     if d != Path(env["HOME"]) or d == Path.home() or extension != d / ".local/share" / firefox.APP_ID / "firefox":
         raise RuntimeError("Le test du ZIP exige un environnement jetable.")
@@ -419,13 +423,16 @@ def launch_zip(d, extension, env, options, output, initial_url="about:blank"):
                 sock.makefile("rb") as stream:
             hello = firefox._read_packet(stream)
             assert hello["applicationType"] == "gecko"
-            for i, (op, args) in enumerate((("WebDriver:NewSession", {}),
-                                            ("Addon:Install", {"path": str(archive), "temporary": True}))):
+            commands = [("WebDriver:NewSession", {})]
+            if install:
+                commands.append(("Addon:Install", {"path": str(archive), "temporary": True}))
+            for i, (op, args) in enumerate(commands):
                 packet = json.dumps([0, i, op, args]).encode()
                 sock.sendall(str(len(packet)).encode() + b":" + packet)
                 reply = firefox._read_packet(stream)
                 assert reply[:3] == [1, i, None], reply
-            assert reply[-1]["value"] == firefox.ADDON_ID, reply
+            if install:
+                assert reply[-1]["value"] == firefox.ADDON_ID, reply
         return proc
     except BaseException:
         proc.terminate()
@@ -493,13 +500,18 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                 journal.parent.parent.mkdir(parents=True, exist_ok=True)
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
-            if mode == "traffic" or mode in document.MODES:
+            if mode == "traffic" or mode in document.MODES or mode in dispatch.MODES:
                 if not secure or not test_zip:
                     raise ValueError("Le test du trafic nécessite --https --zip.")
-                server.image = png(3, 3)
-                p = launch_zip(d, extension, env, options, output, url + "warm")
-                try:
+                if mode in dispatch.MODES:
+                    fixture = dispatch
+                    dispatch.configure(server, extension, png)
+                else:
+                    server.image = png(3, 3)
                     fixture = traffic if mode == "traffic" else document
+                p = launch_zip(d, extension, env, options, output, url + "warm",
+                               install=not mode.endswith("-plain"))
+                try:
                     return fixture.verify(server, journal)
                 finally:
                     server.reported.set()
@@ -916,7 +928,7 @@ def main():
         result = sample(mode, args.debug, args.https, args.zip)
         print(json.dumps(result), flush=True)
         assert result["valid"], result
-        if mode in ("traffic", "controls") or mode in document.MODES or mode.startswith(("cdn-", "gallery")):
+        if mode in ("traffic", "controls", *document.MODES, *dispatch.MODES) or mode.startswith(("cdn-", "gallery")):
             continue
         if mode == "archive":
             assert not result["ranges"], result
