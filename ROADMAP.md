@@ -34,7 +34,7 @@ Validate measurements against control mode. Publish aggregate synthetic results 
 - [ ] Isolate the effect of preconnections with cold TLS connections, realistic latency and a warm-cache control.
 - [x] Give HTML, styles, fonts and scripts bounded priority. Measure the cost of preloading late dependencies.
 - [x] Preload simple versioned public modules and defer additional image ranges during internal navigation.
-- [ ] Measure the trade-off between waiting for dependencies and loading the main image.
+- [x] Measure when a button becomes usable and its main photo finishes decoding on the [same page](docs/benchmarks.md#priority-before-sending) with two response delays.
 - [ ] Compare a fixed preload budget with one based on throughput and reuse. Simulate decisions before requesting extra bytes.
 
 Keep an optimization when median latency improves on the intended scenarios. Check the 90th percentile, total load time and server bytes. Document regressions.

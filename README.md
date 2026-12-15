@@ -24,7 +24,7 @@ The installer adds per-user launchers and a native messaging host. The last comm
 2. Reload a public page with several images. Compare **Prioritaires / décalées** (prioritized / deferred) with **Images visibles chargées** (visible image load), first paint and full page load. A page that has no competing images can legitimately show two zeros.
 3. Open **Rendu** (rendering) for HTML, styles, scripts, fonts, images and data before first paint. **Réseau** (network) separates time before the document request from the wait for its response.
 4. Navigate within an application. **Vues** (views) shows the first visible change, estimated stability and network activity.
-5. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. Use `./elan --stats` to inspect results by strategy. Leave the optional hints in **Décisions** unchecked for an on-demand comparison.
+5. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. In **Bilan**, choose **Priorité sans préchargement** to compare foreground medians and sample counts. The local log omits addresses, so use the same set of pages in both modes. You can also run `./elan --stats` for a breakdown by strategy. Leave the optional hints in **Décisions** unchecked for an on-demand comparison.
 
 The [first paint diagnostic](docs/firefox.md#how-much-can-faster-rendering-help) in `./elan --stats` estimates how much faster each visible page could paint if the time to its first byte stayed the same. Run it locally without sharing your logs.
 
