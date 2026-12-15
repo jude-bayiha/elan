@@ -26,6 +26,58 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 
 class JournalTest(unittest.TestCase):
+    @staticmethod
+    def demand_page():
+        families = {k: dict.fromkeys(journal.FAMILY, 0) for k in journal.FAMILIES}
+        families["images"].update(nombre=15, octets=985000, inconnues=4)
+        render = dict.fromkeys(journal.RENDER, 0)
+        render.update(familles=families, html_octets=230, lcp_ms=620)
+        blank = dict(dict.fromkeys(journal.DECISION_COUNTS, 0), exclusions={}, non_lancees={})
+        return {**dict.fromkeys(journal.PAGE_V9, 0), **PAGE_V2, "images_examinees": 4,
+                "strategie": "priorite", "prechargements": 0, "retrouves": 0, "preconnexions": 0,
+                **dict.fromkeys(journal.BUDGET, 0), "images_visibles_ms": 511,
+                "motifs_secondaires": {}, "rendu": render, "decisions": dict.fromkeys(journal.DEPENDENCIES, blank),
+                "navigation": dict.fromkeys(journal.NAVIGATION, 0),
+                "anticipation": dict.fromkeys(journal.PREDICTION, 0),
+                "trafic": dict(dict.fromkeys(journal.TRAFFIC, 0), images=15),
+                "ordonnancement": dict(rafales=1, examinees=15, prioritaires=2, differees=11, avec_dependance=0,
+                                       expirees=0, replis=0, attente_max_ms=140)}
+
+    def test_schema_nine_counts_settled_groups_once_and_separates_strategies(self):
+        page = self.demand_page()
+        zero = dict.fromkeys(journal.ORDER_KEYS, 0)
+        late = dict(type="activite", phase="suite", mode="actif", page=page["page"], strategie="priorite",
+                    trafic=dict.fromkeys(journal.TRAFFIC, 0),
+                    ordonnancement=dict(zero, rafales=1, examinees=4, differees=4, avec_dependance=4,
+                                        attente_max_ms=220, expirees=4))
+        image = {**dict.fromkeys(journal.IMAGE_V9, 0), **IMAGE_V2, "strategie": "priorite"}
+        for event in (PAGE, page, dict(page, onglet_masque=1, images_visibles_ms=0, ordonnancement=zero),
+                      dict(page, strategie="demande", ordonnancement=zero, images_visibles_ms=912),
+                      late, image):
+            self.assertTrue(request("journal", event=event), event)
+        report = journal.summary()
+        self.assertEqual((report["schema"], report["anciens"], report["images"]), (9, 1, 1))
+        diagnostic = report["modes"]["actif"]["diagnostic"]
+        dispatch = diagnostic["ordonnancement"]
+        self.assertEqual((dispatch["rafales"], dispatch["differees"], dispatch["expirees"]), (2, 15, 4))
+        self.assertEqual(dispatch["attente_max_ms"]["n"], 2)
+        demand, priority = (diagnostic["strategies"][k] for k in ("demande", "priorite"))
+        self.assertEqual((priority["pages"], priority["visibles"], priority["avec_decalage"]), (2, 1, 1))
+        self.assertEqual(priority["images_visibles_ms"]["mediane_ms"], 511)
+        self.assertEqual(demand["images_visibles_ms"]["mediane_ms"], 912)
+        self.assertIn("Priorité avant envoi", subprocess.check_output([ELAN, "--stats"], text=True))
+
+    def test_schema_nine_rejects_text_inconsistent_modes_or_impossible_order(self):
+        page = self.demand_page()
+        self.assertTrue(journal.valid(page))
+        for fields in ({"url": "secret"}, {"rafales": True}, {"expirees": 12}, {"differees": 0},
+                       {"avec_dependance": 11}, {"examinees": 65}, {"replis": 4}, {"rafales": 0}):
+            self.assertFalse(journal.valid(dict(page, ordonnancement=dict(page["ordonnancement"], **fields))))
+        for fields in ({"strategie": "secret"}, {"strategie": []}, {"strategie": "temoin"},
+                       {"mode": "temoin"}, {"strategie": "demande"}, {"ordonnancement": None},
+                       {"preconnexions": 1}, {"octets_retenus": 10}):
+            self.assertFalse(journal.record(dict(page, **fields)))
+
     def test_first_paint_bound_pairs_only_visible_timings_in_the_same_mode_and_schema(self):
         self.assertTrue(journal.record(PAGE))
         self.assertNotIn("plafond_affichage", journal.summary(paint_bounds=True)["modes"]["actif"])

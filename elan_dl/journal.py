@@ -105,6 +105,14 @@ IMAGE_V8 = IMAGE_V7 | {"apres_bilan"}
 VIEW_EXTRA = {"tronque_dom", "tronque_reseau", "donnees_chevauchees", "chevauchement_ms", "donnees_recentes"}
 VIEW_V8 = VIEW | VIEW_EXTRA
 ACTIVITY = {"type", "page", "mode", "phase", "trafic"}
+STRATEGIES = {"demande": "À la demande", "priorite": "Priorité sans préchargement",
+              "anticipation": "Préchargement", "mixte": "Préchargement et priorité", "temoin": "Témoin"}
+ORDER = ("rafales", "examinees", "prioritaires", "differees", "avec_dependance", "expirees", "replis")
+ORDER_KEYS = {*ORDER, "attente_max_ms"}
+PAGE_V9 = PAGE_V8 | {"strategie", "ordonnancement"}
+ACTIVITY_V9 = ACTIVITY | {"strategie", "ordonnancement"}
+IMAGE_V9 = IMAGE_V8 | {"strategie"}
+VIEW_V9 = VIEW_V8 | {"strategie"}
 VIEW_ENDS = ("stable", "remplacee", "masquee", "quitte", "expiration")
 DEPENDENCIES = ("js", "css", "polices")
 DEPENDENCY_KEYS = frozenset(DEPENDENCIES)
@@ -155,6 +163,8 @@ DEPENDENCY_SKIPS = {
 
 
 def version(event):
+    if event.keys() in (PAGE_V9, ACTIVITY_V9, IMAGE_V9, VIEW_V9):
+        return 9
     if event.keys() in (PAGE_V8, IMAGE_V8, VIEW_V8, ACTIVITY):
         return 8
     if event.keys() in (PAGE_V7, IMAGE_V7, VIEW):
@@ -255,12 +265,36 @@ def _counters(data, fields):
     return type(data) is dict and data.keys() == fields and all(map(count, data.values()))
 
 
+def _dispatch(event):
+    strategy = event.get("strategie")
+    if (not isinstance(strategy, str) or strategy not in STRATEGIES
+            or (strategy == "temoin") != (event.get("mode") == "temoin")):
+        return False
+    if "ordonnancement" not in event:
+        return True
+    order = event["ordonnancement"]
+    if not _counters(order, ORDER_KEYS):
+        return False
+    if strategy not in ("priorite", "mixte"):
+        return not any(order.values())
+    count, batches, held = order["examinees"], order["rafales"], order["differees"]
+    return (3 * batches <= count <= 64 * batches
+            and order["prioritaires"] + held + order["replis"] <= count
+            and order["expirees"] <= held and order["avec_dependance"] <= held
+            and bool(order["prioritaires"]) == (held > order["avec_dependance"])
+            and (held > 0 or not order["attente_max_ms"]))
+
+
 def _diagnostics(event):
     if "trafic" not in event:
         return True
     nav, hints = event["navigation"], event["anticipation"]
     if not (_counters(event["trafic"], TRAFFIC_KEYS) and _counters(nav, NAVIGATION)
             and _counters(hints, PREDICTION)):
+        return False
+    if event.get("strategie") in ("demande", "priorite") and (
+            event["prechargements"] or event["preconnexions"] or event["octets_retenus"]
+            or any(hints.values()) or any(g["examinees"] for g in event["decisions"].values())):
         return False
     return (nav["mesuree"] <= 1 and (nav["mesuree"] or not any(nav.values()))
             and nav["avant_requete_ms"] <= event["ttfb_ms"]
@@ -312,18 +346,23 @@ def valid(event):
         return True
     if not isinstance(event.get("page"), str) or not re.fullmatch(r"[0-9a-f]{32}", event["page"]):
         return False
-    if event.keys() == ACTIVITY and event["type"] == "activite":
+    if "strategie" in event and not _dispatch(event):
+        return False
+    if event.keys() in (ACTIVITY, ACTIVITY_V9) and event["type"] == "activite":
         return (event["mode"] in MODES and event["phase"] in ("suite", "interrompue")
-                and _counters(event["trafic"], TRAFFIC_KEYS) and sum(event["trafic"].values()) > 0)
-    if event.keys() in (VIEW, VIEW_V8) and event["type"] == "vue":
+                and _counters(event["trafic"], TRAFFIC_KEYS)
+                and (any(event["trafic"].values()) or bool(event.get("ordonnancement", {}).get("rafales"))))
+    if event.keys() in (VIEW, VIEW_V8, VIEW_V9) and event["type"] == "vue":
         return _view(event)
-    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6, PAGE_V7, PAGE_V8) and event["type"] == "page":
+    if event.get("type") == "page" and event.keys() in (
+            PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6, PAGE_V7, PAGE_V8, PAGE_V9):
         skips = event["exclusions"]
         return (event["mode"] in MODES and type(skips) is dict and skips.keys() <= SKIPS.keys()
                 and all(count(v) for v in skips.values())
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions",
                                                                 "motifs_secondaires", "rendu", "decisions",
-                                                                "trafic", "navigation", "anticipation"})
+                                                                "trafic", "navigation", "anticipation",
+                                                                "strategie", "ordonnancement"})
                 and _coverage(event) and _render(event) and _decisions(event) and _diagnostics(event)
                 and ("modules" not in event or (
                     event["modules"] <= event["rendu"]["familles"]["js"]["nombre"]
@@ -337,9 +376,10 @@ def valid(event):
                 and event.get("supplement_768", 0) <= min(3, event.get("hors_budget", 0))
                 and bool(event.get("hors_budget")) == bool(event.get("octets_hors_budget"))
                 and event["tailles_nulles"] <= event["ressources"] and event["prechargements"] <= 3)
-    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6, IMAGE_V7, IMAGE_V8) and event["type"] == "image":
+    if event.get("type") == "image" and event.keys() in (
+            IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6, IMAGE_V7, IMAGE_V8, IMAGE_V9):
         return (isinstance(event["issue"], str) and event["issue"] in OUTCOMES
-                and all(count(event[k]) for k in event.keys() - {"type", "page", "issue"})
+                and all(count(event[k]) for k in event.keys() - {"type", "page", "issue", "strategie"})
                 and event.get("externe", 0) <= 1 and event.get("temporisation", 0) <= 1
                 and event.get("prioritaire", 0) <= 1 and event.get("file_ms", 0) <= 2500
                 and event.get("nouvelle_admission", 0) <= 1 and event.get("attente_rendu", 0) <= 1
@@ -482,6 +522,8 @@ class _Mode:
         self.visible = _Metrics(timings=stages)
         self.nav = _Metrics(including_zero=(*NAV_TIMES, "attente_ms"))
         self.hints = _Metrics(sorted(PREDICTION))
+        self.order = _Metrics(ORDER, ("attente_max_ms",))
+        self.strategies = {}
         self.traffic = {key: _Metrics(TRAFFIC) for key in ("initial", "suite", "interrompue")}
         self.render = _Metrics(("tronque", "html_octets"), STAGES)
         self.families = {k: _Metrics(("nombre", "avant", "inconnues", "octets", "anticipes"),
@@ -499,6 +541,17 @@ class _Mode:
     def add_page(self, p):
         self.pages += 1
         self.page.add(p)
+        if "strategie" in p:
+            self.order.add(p["ordonnancement"])
+            strategy = p["strategie"]
+            if strategy not in self.strategies:
+                self.strategies[strategy] = _Metrics(("pages", "visibles", "avec_decalage"),
+                                                     ("ttfb_ms", "fcp_ms", "lcp_ms", "images_visibles_ms", "charge_ms"))
+            row = {"pages": 1, "visibles": int(not p["onglet_masque"]),
+                   "avec_decalage": int(bool(p["ordonnancement"]["differees"]))}
+            if row["visibles"]:
+                row.update(p, lcp_ms=p["rendu"]["lcp_ms"])
+            self.strategies[strategy].add(row)
         # Pair timings before aggregating. The two histograms can describe
         # different pages, especially when a tab was hidden before paint.
         if (self.bounds is not None and p.get("onglet_masque") == 0
@@ -558,6 +611,9 @@ class _Mode:
                                     "navigation": self.nav.report(), "redirections": self.redirects,
                                     "anticipation": self.hints.report(),
                                     "premier_plan": {"pages": self.foreground, **self.visible.report()}}
+        if schema >= 9:
+            result["diagnostic"]["ordonnancement"] = self.order.report()
+            result["diagnostic"]["strategies"] = {k: v.report() for k, v in self.strategies.items()}
         return result
 
 
@@ -601,7 +657,10 @@ class _Totals:
             elif event["type"] == "vue":
                 self.modes[event["mode"]].add_view(event)
             elif event["type"] == "activite":
-                self.modes[event["mode"]].traffic[event["phase"]].add(event["trafic"])
+                mode = self.modes[event["mode"]]
+                mode.traffic[event["phase"]].add(event["trafic"])
+                if "ordonnancement" in event:
+                    mode.order.add(event["ordonnancement"])
             elif event["type"] == "image":
                 self.images.add(event)
                 self.outcomes[event["issue"]] += 1
@@ -678,6 +737,20 @@ def _display_diagnostics(data, views):
         for k, name in zip(NAV_TIMES, ("Délai total", "Redirections", "TLS dans la connexion", "Autres délais")):
             metric = data["navigation"][k]
             print(f"    {name} · médiane {metric['mediane_ms']} ms · p90 {metric['p90_ms']} ms")
+    if "ordonnancement" in data:
+        for strategy, row in data["strategies"].items():
+            print(f"  {STRATEGIES[strategy]} · {row['visibles']} pages visibles sur {row['pages']} · "
+                  f"{row['avec_decalage']} avec décalage au chargement")
+            for k, label in (("images_visibles_ms", "Images visibles"), ("lcp_ms", "Grand contenu visible")):
+                metric = row[k]
+                if metric["n"]:
+                    print(f"    {label} · médiane {metric['mediane_ms']} ms sur {metric['n']} mesures")
+        q = data["ordonnancement"]
+        if q["rafales"]:
+            print(f"  Priorité avant envoi · {q['rafales']} rafales · {q['examinees']} requêtes examinées · "
+                  f"{q['prioritaires']} prioritaires · {q['differees']} décalées")
+            print(f"    Dont {q['avec_dependance']} pour le rendu ou les données · "
+                  f"{q['expirees']} libérées au délai limite · {q['replis']} sans classement")
     a = data["anticipation"]
     print(f"  Fichiers communs · {a['communs_retrouves']} retrouvés sur {a['communs']} lancés · "
           f"{a['octets_communs']} octets prévus")
