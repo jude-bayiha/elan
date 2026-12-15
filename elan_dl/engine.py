@@ -8,7 +8,6 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Event, Lock
@@ -16,11 +15,10 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 
-KIB = 1024
+from .ranges import KIB, MAX_STREAMS, STANDARD_MAX, UseSingle, _check_range, _size, _validator, range_headers
+
 INITIAL = 128 * KIB
 MAX_BLOCK = 8 * 1024 * KIB
-STANDARD_MAX = 8
-MAX_STREAMS = 16
 TIMEOUT = (8, 15)
 
 
@@ -30,10 +28,6 @@ class DownloadError(Exception):
 
 class Cancelled(DownloadError):
     pass
-
-
-class UseSingle(Exception):
-    """The server can no longer guarantee consistent ranges."""
 
 
 @dataclass(frozen=True)
@@ -104,55 +98,6 @@ def _get(session, url, headers=None):
                 raise DownloadError("Redirection de HTTPS vers HTTP refusée.")
             url = target
     raise DownloadError("Trop de redirections.")
-
-
-def _size(response):
-    length = response.headers.get("Content-Length", "")
-    if response.headers.get("Content-Encoding", "identity").lower() != "identity":
-        return None
-    if length.isascii() and length.isdigit() and len(length) < 20:
-        return int(length)
-    return None
-
-
-def _validator(headers):
-    tag = headers.get("ETag")
-    if tag is not None:
-        if re.fullmatch(r'"[^"\x00-\x20\x7f]*"', tag):
-            return "ETag", tag
-        return None
-    # RFC 9110 §8.8.2.2. A recent timestamp may be ambiguous.
-    try:
-        modified = headers["Last-Modified"]
-        age = parsedate_to_datetime(headers["Date"]) - parsedate_to_datetime(modified)
-        if age.total_seconds() >= 60:
-            return "Last-Modified", modified
-    except (KeyError, TypeError, ValueError, OverflowError):
-        pass
-    return None
-
-
-def _check_range(response, start, stop, total=None):
-    """The stop offset is exclusive. HTTP end offsets are inclusive."""
-    match = re.fullmatch(r"bytes (\d{1,19})-(\d{1,19})/(\d{1,19})",
-                         response.headers.get("Content-Range", ""), re.I)
-    if response.status_code != 206 or not match:
-        raise UseSingle("Plages HTTP indisponibles.")
-    first, last, length = map(int, match.groups())
-    stop = min(length, stop)
-    if (start >= stop or (first, last) != (start, stop - 1)
-            or (total is not None and total != length)
-            or _size(response) not in (None, stop - start)
-            or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
-        raise UseSingle("Réponse partielle incohérente.")
-    return length
-
-
-def range_headers(start, stop, validator):
-    headers = {"Range": f"bytes={start}-{stop-1}"}
-    if validator:
-        headers["If-Range"] = validator[1]
-    return headers
 
 
 class Planner:

@@ -1,13 +1,7 @@
 """Command-line interface for Élan."""
 from __future__ import annotations
 
-import argparse
-import os
 import sys
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-from .engine import MAX_STREAMS, STANDARD_MAX, Cancelled, DownloadError, download, filename
 
 
 def size(count):
@@ -32,6 +26,8 @@ def update(p):
 
 
 def fetch(url, path, limit, digest):
+    from .engine import download
+
     try:
         result = download(url, path, limit=limit, sha256=digest, progress=update)
     finally:
@@ -45,6 +41,9 @@ def fetch(url, path, limit, digest):
 
 
 def compare(args):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
     with TemporaryDirectory(prefix="elan-") as directory:
         path = Path(directory) / "mesure"
         print("Mesure avec une connexion", flush=True)
@@ -69,6 +68,11 @@ def main(argv=None):
         from .browser_host import serve
         serve()
         return 0
+    import argparse
+    import os
+    from pathlib import Path
+    from .ranges import MAX_STREAMS, STANDARD_MAX
+
     parser = argparse.ArgumentParser(
         prog="elan", description="Élan télécharge un fichier HTTP(S) en parallèle. "
         "Sans URL, la fenêtre de téléchargement s’ouvre.")
@@ -130,6 +134,7 @@ def main(argv=None):
                   file=sys.stderr)
             return 1
         return launch(args.url or "", args.flux)
+    from .engine import Cancelled, DownloadError, filename
     try:
         if args.comparer:
             compare(args)

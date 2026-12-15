@@ -1,5 +1,8 @@
 import io
 import json
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,6 +20,32 @@ def request(op, **kw):
 
 
 class HostTest(unittest.TestCase):
+    def test_native_protocol_needs_only_the_standard_library(self):
+        # A browser without the standalone downloader dependencies must
+        # still be able to start, log, summarize and verify a range.
+        mid = MIN_SIZE // 2
+        headers = {"eTAG": '"abc"', "content-RANGE": f"bytes {mid}-{MIN_SIZE-1}/{MIN_SIZE}",
+                   "CONTENT-length": str(mid)}
+        part = dict(status=206, length=mid, headers=headers)
+        args = dict(total=MIN_SIZE, etag='"abc"')
+        requests = [dict(op="ping"), dict(op="journal", event={"type": "demarrage"}),
+                    dict(op="plan", **args), dict(op="verify", results=[part], **args), dict(op="bilan")]
+        packets = [json.dumps(dict(item, id=i)).encode() for i, item in enumerate(requests)]
+        script = Path(__file__).parents[1] / "elan"
+        with tempfile.TemporaryDirectory() as root:
+            output = subprocess.check_output([sys.executable, "-S", script, "--hote-navigation"],
+                input=b"".join(SIZE.pack(len(p)) + p for p in packets), env={"HOME": root})
+        stream = io.BytesIO(output)
+        replies = [json.loads(stream.read(SIZE.unpack(stream.read(4))[0])) for _ in packets]
+        self.assertEqual([r["id"] for r in replies], list(range(len(requests))))
+        self.assertEqual([r["value"] for r in replies[:2]], [True, True])
+        self.assertEqual(replies[2]["value"][0]["start"], mid)
+        self.assertIs(replies[3]["value"], True)
+        self.assertEqual(replies[4]["value"]["lignes_ignorees"], 0)
+        self.assertEqual(stream.read(), b"")
+        headers["ETag"] = '"duplicate"'
+        self.assertFalse(request("verify", results=[part], **args))
+
     def test_only_known_extension(self):
         manifest = json.loads((Path(__file__).parents[1] / "firefox/manifest.json").read_text())
         self.assertEqual(manifest["browser_specific_settings"]["gecko"]["id"], ADDON_ID)

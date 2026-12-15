@@ -4,10 +4,7 @@ import struct
 import sys
 from types import SimpleNamespace
 
-from requests.structures import CaseInsensitiveDict
-
-from . import journal
-from .engine import KIB, UseSingle, _check_range, _validator, range_headers
+from .ranges import KIB, UseSingle, _check_range, _validator, range_headers
 
 MIN_SIZE = 512 * KIB
 THREE_STREAMS = 6 * 1024 * KIB
@@ -41,9 +38,10 @@ def handle(message):
     op = message["op"]
     if op == "ping":
         return True
-    if op == "journal":
-        return journal.record(message["event"])
-    if op == "bilan":
+    if op in ("journal", "bilan"):
+        from . import journal
+        if op == "journal":
+            return journal.record(message["event"])
         return {**journal.summary(), "libelles": {"exclusions": journal.DEPENDENCY_SKIPS,
                                                  "non_lancees": journal.NOT_SENT}}
     total, tag = message.get("total"), message.get("etag")
@@ -53,9 +51,12 @@ def handle(message):
     if op != "verify" or len(message["results"]) != len(parts):
         return False
     for part, result in zip(parts, message["results"]):
-        headers = CaseInsensitiveDict(result["headers"])
+        raw = result["headers"]
+        headers = {name.lower(): value for name, value in raw.items()}
+        if len(headers) != len(raw):
+            return False
         response = SimpleNamespace(headers=headers, status_code=result["status"])
-        if headers.get("ETag") != tag or result["length"] != part["stop"] - part["start"]:
+        if headers.get("etag") != tag or result["length"] != part["stop"] - part["start"]:
             return False
         _check_range(response, part["start"], part["stop"], total)
     return True
