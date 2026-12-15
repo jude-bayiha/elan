@@ -20,7 +20,47 @@ python3 -m tests.latence
 python3 -m tests.firefox_demo --https --zip shared-control shared shared shared-control shared shared-control
 ```
 
-The `--zip` harness installs a temporary extension through Marionette on a loopback address. It avoids the dedicated launcher's debugging preferences and HTTP/1.1 connection increase. Most scenarios add probes to their disposable copy. The ZIP for everyday use contains no test instrumentation.
+The `--zip` harness installs a temporary extension through Marionette on a loopback address. It avoids the dedicated launcher's debugging preferences. The dispatch cases ending in `8` explicitly test eight connections. Most scenarios add probes to their disposable copy. The ZIP for everyday use contains no test instrumentation. Historical hint experiments explicitly opt in for their session.
+
+## Priority before sending
+
+The [dispatch fixture](../tests/dispatch.py) asks how early the user can see or use content when the browser requests the same bytes in a different order. It uses an isolated HTTPS server and headless Firefox. A warm-up page clicks a link, then a new document requests eager images. All assets are private, require the page cookie and use a query string or an application URL. The server checks that each original GET arrives once with its cookie, without any byte ranges or prefetch markers. It checks the body count against the expected size. The page decodes every image, checks its dimensions and final row, and reports any hint elements. The harness also checks on-demand decisions and the absence of test addresses and cookie values from the journal.
+
+Run the short checks separately. The first two use the same gallery with and without a grant. `route` uses a reserved test hostname reachable only through the configured local fixture. Its CONNECT handler serves the test TLS session itself and opens no upstream connection.
+
+```bash
+python3 -m tests.firefox_demo --https --zip dispatch-last-default dispatch-last-active
+python3 -m tests.firefox_demo --https --zip dispatch-route-control dispatch-route-active
+python3 -m tests.firefox_demo --https --zip dispatch-empty-active dispatch-unplaced-active dispatch-stall-active
+python3 -m tests.permission_cycle
+python3 -m tests.navigation_signal
+```
+
+[The permission check](../tests/permission_cycle.py) installs an unmodified ZIP, opens the extension's own panel and clicks its checkbox twice. Only this headless process enables Marionette access to extension pages. Only its disposable profile simulates acceptance of Firefox's permission prompt. A reload verifies the state, then a new gallery verifies the effect of granting and revoking. [The navigation check](../tests/navigation_signal.py) instruments a temporary copy. It compares the notice with the browser's document and image callbacks, checks an untrusted event, exercises a client-side transition, and runs with the Navigation API absent. An earlier callback establishes ordering. It does not measure time saved.
+
+For the full series, use a quiet machine. The [HTTP/2 fixture](../tests/http2_fixture.py) needs the optional `h2` package. All other dispatch tests require only the usual project dependencies. Run one command at a time.
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install h2==4.3.0
+.venv/bin/python -m tests.mesure_dispatch > /tmp/elan-dispatch.json
+python3 -m tests.mesure_miniatures > /tmp/elan-thumbnails.json
+```
+
+[The main series](../tests/mesure_dispatch.py) runs six trials per arm with fresh profiles, no cached images and the same server clock in all arms. It alternates two arms or uses all six permutations of three arms. Five group-zero functional checks are excluded from the medians. Standard error prints each sample. An optional `--work-dir` reuses results under a fingerprint of the browser version, extension package, HTTP/2 library and main fixture files. Omit this option for an independent run.
+
+| Arm | Configuration |
+| --- | --- |
+| `plain` | Same Firefox binary without the extension |
+| `active` | Optional permission granted in the disposable manifest, hints off |
+| `control` | Same grant, active measurements with scheduling and acceleration suspended |
+| `default` | Unmodified ZIP, no optional grant, hints off |
+
+**Timing.** The clock starts at the scripted click. `selected_ms` ends after the target image's load event and successful decode. `ready_ms` measures the moment a script, JSON response or computed CSS property enables a button. `paint_ms` is first contentful paint. `largest_ms` is the provisional largest contentful paint reported 350 ms after all images decode. `load_ms` ends at the navigation load event and `all_ms` at the last decoded image. The dynamic case inserts its images 400 ms after a timer starts and changes the route with `pushState`, so the initial load event can precede every image. `first_ms` and `selected_start_ms` are server observations relative to receipt of the document request. With six trials the nearest-rank p90 equals the maximum.
+
+**Link model.** The HTML, images and app asset share a 500,000 B/s clock in 4,096-byte blocks. The server waits 60 ms before the document and each asset response. Each file is uncached. Header, TLS and warm-up bytes are outside the body count. The fast case uses 12,500,000 B/s with no image delay. The stall case delays visible headers by 1,800 ms. HTTP/2 uses one connection with equal treatment of active streams. Real CDNs, caches, congestion control, connection reuse, loss and browser priorities can change these outcomes.
+
+**Placement.** The normal case places one visible 160 × 128 image after nineteen other images of the same size. Stress cases put six or eight much larger images (1,024 × 512, about 1.5 MiB each) ahead of that small image. The seven-image page is identical with both connection limits. The [thumbnail series](../tests/mesure_miniatures.py) moves four visible boxes to the front, middle and end of 28 small GETs. It checks their positions and times the last visible decode. All three variants have equal body sizes.
 
 ## Execution inside the native helper
 

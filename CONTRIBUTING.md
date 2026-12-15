@@ -24,6 +24,8 @@ For Firefox changes, reproduce the affected case and at least one fallback. The 
 
 Describe your hypothesis, scenario, versions and network conditions. Alternate active and control runs. Distinguish cold and warm caches. Report timings, sample sizes, wasted bytes, fallbacks and decoding failures. Include regressions.
 
+For [original request scheduling](docs/benchmarks.md#priority-before-sending), compare Firefox without the extension as well. Keep total body bytes, link rate, connection limits and request counts fixed across arms. Separate first paint, visible image completion, application readiness and full load. Include pages where Firefox already requests the visible content first.
+
 ## Protect browsing data
 
 Use test pages and aggregate measurements. Never attach profiles, history, raw logs, cookies or private links. Keep sensitive session details out of public issues.
