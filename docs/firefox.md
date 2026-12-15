@@ -10,7 +10,7 @@ After `./installer.py`, optionally run `./installer.py --profil-principal` for y
 2. Choose **Load Temporary Add-on…** and select **Elan-Firefox.zip** without extracting it. The extension can observe and modify HTTP and HTTPS resource loading. It is disabled in private browsing. Use public test pages without sensitive data.
 3. Reload a page and open **Élan**. **Actif** means the local engine responded. The assembly count shows whether an image used parallel data.
 
-To update a prepared ZIP, run `./installer.py` and then `./installer.py --actualiser-module`. Remove the old temporary extension on the debugging page, load the ZIP again and check for **0.10.0**. Replacing the ZIP on disk leaves the loaded copy unchanged.
+To update a prepared ZIP, run `./installer.py` and then `./installer.py --actualiser-module`. Remove the old temporary extension on the debugging page, load the ZIP again and check for **0.10.1**. Replacing the ZIP on disk leaves the loaded copy unchanged.
 
 Repeat [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) after restarting stable Firefox because this prototype is unsigned. The usual profile opens no external debugging endpoint.
 
