@@ -548,7 +548,7 @@ class _Mode:
                 self.strategies[strategy] = _Metrics(("pages", "visibles", "avec_decalage"),
                                                      ("ttfb_ms", "fcp_ms", "lcp_ms", "images_visibles_ms", "charge_ms"))
             row = {"pages": 1, "visibles": int(not p["onglet_masque"]),
-                   "avec_decalage": int(bool(p["ordonnancement"]["differees"]))}
+                   "avec_decalage": int(not p["onglet_masque"] and bool(p["ordonnancement"]["differees"]))}
             if row["visibles"]:
                 row.update(p, lcp_ms=p["rendu"]["lcp_ms"])
             self.strategies[strategy].add(row)
@@ -740,7 +740,7 @@ def _display_diagnostics(data, views):
     if "ordonnancement" in data:
         for strategy, row in data["strategies"].items():
             print(f"  {STRATEGIES[strategy]} · {row['visibles']} pages visibles sur {row['pages']} · "
-                  f"{row['avec_decalage']} avec décalage au chargement")
+                  f"dont {row['avec_decalage']} avec décalage au chargement")
             for k, label in (("ttfb_ms", "Premier octet"), ("fcp_ms", "Premier affichage"),
                              ("images_visibles_ms", "Images visibles"), ("lcp_ms", "Grand contenu visible"),
                              ("charge_ms", "Page chargée")):

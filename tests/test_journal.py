@@ -73,6 +73,15 @@ class JournalTest(unittest.TestCase):
         self.assertIn("Page chargée · médiane 810 ms · p90 810 ms · n=1", priority)
         self.assertNotIn("912 ms", priority)
 
+    def test_foreground_scheduling_excludes_pages_hidden_after_dispatch(self):
+        page = self.demand_page()
+        self.assertTrue(journal.record(dict(page, onglet_masque=1, images_visibles_ms=0)))
+        diagnostic = journal.summary()["modes"]["actif"]["diagnostic"]
+        row = diagnostic["strategies"]["priorite"]
+        self.assertEqual((row["pages"], row["visibles"], row["avec_decalage"]), (1, 0, 0))
+        self.assertEqual(row["charge_ms"]["n"], 0)
+        self.assertEqual(diagnostic["ordonnancement"]["differees"], 11)
+
     def test_schema_nine_rejects_text_inconsistent_modes_or_impossible_order(self):
         page = self.demand_page()
         self.assertTrue(journal.valid(page))
