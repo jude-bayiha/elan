@@ -15,8 +15,8 @@ from .firefox_demo import ROOT, sample
 
 # First compare exactly the same seven images with two connection limits.
 PRIMARY = ("open8", "heavy", "full8", "gallery8", "last", "h2", "script", "data", "style", "dynamic",
-           "first", "single", "fast", "stall", *dispatch.THUMBNAILS)
-THREE_ARMS = ("gallery8", "last", "h2", "script", "data", "style", "dynamic")
+           "first", "single", "fast", "stall", *dispatch.THUMBNAILS, *dispatch.CACHE)
+THREE_ARMS = ("gallery8", "last", "h2", "script", "data", "style", "dynamic", *dispatch.CACHE)
 CHECKS = ("last-default", "empty-active", "unplaced-active", "route-active", "route-control",
           "responsive8-active", "responsive8-control")
 METRICS = ("ttfb_ms", "paint_ms", "selected_ms", "largest_ms", "ready_ms", "all_ms", "load_ms")
@@ -46,6 +46,10 @@ def measure(case, group, arm):
         row["visible_starts_ms"] = [dict(starts)[i] for i in row["visible"]]
     elif case in dispatch.ASSETS:
         row.update(asset_sent_ms=result["asset_sent_ms"], first_image_ms=result["first_image_ms"])
+    elif case in dispatch.CACHE:
+        row["revalidated"] = result["revalidated"]
+        if row["revalidated"]:
+            row["selected_start_ms"] = dict(starts)[result["decoded"] - 1]
     elif result["selected_ms"]:
         hero = 0 if case in ("single", "first") else result["decoded"] - 1
         row["selected_start_ms"] = dict(starts)[hero]
@@ -118,6 +122,7 @@ def main():
 
     assert {row["body_bytes"] for row in selected("open8")} == {row["body_bytes"] for row in selected("heavy")}
     assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.THUMBNAILS}) == 1
+    assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.CACHE}) == 1
     report = {
         "extension": version, "browser": browser, "h2": h2.__version__, "python": sys.version.split()[0],
         "source_fingerprint": digest,
@@ -125,7 +130,9 @@ def main():
                   "Group 0 contains functional checks. Other groups use all permutations of three arms or alternate "
                   "two arms. Times in milliseconds from a scripted link activation. No site or extension hints. "
                   "One shared 500000 B/s body clock, 4096-byte blocks, 60 ms response delays. fast uses 12500000 B/s "
-                  "and no image delay. stall delays the visible response for 1800 ms. No cached images or ranges. "
+                  "and no image delay. stall delays the visible response for 1800 ms. No byte ranges. "
+                  "Only cached8 (fresh) and revalidate8 (304) reuse a photo displayed on the preceding page. "
+                  "Request and body counts cover only the new page. "
                   "Body bytes include the document, images and any app asset. Excludes headers, TLS and test plumbing. "
                   "first is a zero-based image index, or -1 for the app asset. first_ms and selected_start_ms "
                   "use server time from receipt of the document request, as do asset_sent_ms and first_image_ms. "
