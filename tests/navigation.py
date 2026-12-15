@@ -175,6 +175,9 @@ def verify(mode, results, pages, cdn, *, benchmark=False):
                      "cdn-pages-query": "page_parametree"}.get(mode)
             if i == 2 and guard:
                 assert all(page["decisions"][k]["non_lancees"] == {guard: 1} for k in ("js", "css")), page["decisions"]
+            if i == 1 and mode == "cdn-pages-delayed":
+                for family in ("js", "css"):
+                    assert page["decisions"][family]["non_lancees"] == {"page_non_confirmee": 1}, page["decisions"]
             if mode == "cdn-pages-timeout":
                 for family in ("js", "css"):
                     row = page["decisions"][family]

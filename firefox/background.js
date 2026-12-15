@@ -203,7 +203,7 @@ function startPage(id, url, msg) {
     // Firefox delivers nonblocking headers and document_start on
     // different queues. Wait only when a confirmed shared file could
     // actually be sent. The browser never waits for our planning step.
-    if (key && key !== tab.key && !control && tab.learned.some(f => f.common) && tab.site === url.origin &&
+    if (key && key !== tab.key && !control && tab.site === url.origin && ElanPolicy.across(tab.learned).size &&
         tab.stats.sharePage === undefined && !msg.hidden && !msg.saveData) {
       const stats = tab.stats;
       return new Promise(resolve => {
@@ -221,10 +221,10 @@ function startPage(id, url, msg) {
   function plan(tab, key) {
     const sameSite = tab.site === url.origin && Date.now() < tab.expires;
     const changed = sameSite && tab.key !== key;
+    const across = changed ? ElanPolicy.across(tab.learned) : null;
     const stop = !key ? "page_parametree" : Date.now() >= tab.expires ? "expiration" :
       !sameSite ? "chemin_change" : msg.hidden ? "masquee" : msg.saveData ? "economie" :
-      changed && !tab.stats.sharePage ? (tab.stats.sharePage === false ? "page_privee" : "politique_inconnue") : null;
-    const across = !stop && changed ? ElanPolicy.across(tab.learned) : null;
+      across?.size && !tab.stats.sharePage ? (tab.stats.sharePage === false ? "page_privee" : "politique_inconnue") : null;
     if (!control) ElanChoices.proposals(tab.stats, tab.learned, stop, across);
     // Evidence is used only at learn time, when both policies have to
     // be known. A late header must not erase the preceding observation.
@@ -234,7 +234,7 @@ function startPage(id, url, msg) {
     if (stop || changed) tab.fonts.clear();
     const previous = stop || control ? [] : (across ? [...across] : tab.learned).map(
       ({url, as, anonymous, module, total, target}) => ({url, as, anonymous, module, total, redirected: !!target}));
-    const origins = stop || control ? [] : tab.origins.filter(item => !changed || item.safe);
+    const origins = stop || control ? [] : tab.origins.filter(item => !changed || (item.safe && tab.stats.sharePage));
     const early = sameSite && !control ? tab.early : [];
     tab.learned = [];
     tab.origins = [];
