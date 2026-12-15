@@ -1,0 +1,1814 @@
+{
+  "extension": "0.10.0",
+  "browser": "Mozilla Firefox 162.0",
+  "fixture": "Disposable HTTPS loopback profiles. The test site supplies hints. The same unmodified extension runs in every arm. Cap shared response bodies at 500000 bytes/s. Delay 24 KiB HTML by 1200 ms and the optional 96 KiB script by 200 ms. Hint 250 ms after landing load. Click at 2400 ms (500 ms for early cases). Sum server body writes to the article, other article and target script only, excluding headers, TLS and harness traffic. The session starts at landing navigation. Scripted button click at article load.",
+  "statistics": {
+    "html-direct": {
+      "runs": 10,
+      "zero_transfer_navigations": 0,
+      "click_paint_ms": {
+        "median": 1258.0,
+        "p90": 1273
+      },
+      "click_button_ms": {
+        "median": 1272.0,
+        "p90": 1288
+      },
+      "session_paint_ms": {
+        "median": 3736.0,
+        "p90": 3750
+      },
+      "before_click_ms": {
+        "median": 2474.0,
+        "p90": 2477
+      },
+      "target_body_bytes": {
+        "median": 24576.0,
+        "p90": 24576
+      },
+      "ttfb_ms": {
+        "median": 1213.5,
+        "p90": 1231
+      }
+    },
+    "html-hint": {
+      "runs": 10,
+      "zero_transfer_navigations": 10,
+      "click_paint_ms": {
+        "median": 48.5,
+        "p90": 70
+      },
+      "click_button_ms": {
+        "median": 45.0,
+        "p90": 68
+      },
+      "session_paint_ms": {
+        "median": 2523.5,
+        "p90": 2545
+      },
+      "before_click_ms": {
+        "median": 2475.5,
+        "p90": 2478
+      },
+      "target_body_bytes": {
+        "median": 24576.0,
+        "p90": 24576
+      },
+      "ttfb_ms": {
+        "median": 10.0,
+        "p90": 31
+      }
+    },
+    "html-js-direct": {
+      "runs": 10,
+      "zero_transfer_navigations": 0,
+      "click_paint_ms": {
+        "median": 1684.0,
+        "p90": 1694
+      },
+      "click_button_ms": {
+        "median": 1679.0,
+        "p90": 1688
+      },
+      "session_paint_ms": {
+        "median": 4161.0,
+        "p90": 4171
+      },
+      "before_click_ms": {
+        "median": 2474.5,
+        "p90": 2482
+      },
+      "target_body_bytes": {
+        "median": 122880.0,
+        "p90": 122880
+      },
+      "ttfb_ms": {
+        "median": 1215.5,
+        "p90": 1232
+      }
+    },
+    "html-js-hint": {
+      "runs": 10,
+      "zero_transfer_navigations": 10,
+      "click_paint_ms": {
+        "median": 483.5,
+        "p90": 497
+      },
+      "click_button_ms": {
+        "median": 476.5,
+        "p90": 492
+      },
+      "session_paint_ms": {
+        "median": 2959.5,
+        "p90": 2972
+      },
+      "before_click_ms": {
+        "median": 2475.5,
+        "p90": 2477
+      },
+      "target_body_bytes": {
+        "median": 122880.0,
+        "p90": 122880
+      },
+      "ttfb_ms": {
+        "median": 8.5,
+        "p90": 26
+      }
+    },
+    "html-js-both": {
+      "runs": 10,
+      "zero_transfer_navigations": 10,
+      "click_paint_ms": {
+        "median": 84.5,
+        "p90": 97
+      },
+      "click_button_ms": {
+        "median": 82.0,
+        "p90": 87
+      },
+      "session_paint_ms": {
+        "median": 2561.5,
+        "p90": 2577
+      },
+      "before_click_ms": {
+        "median": 2475.5,
+        "p90": 2498
+      },
+      "target_body_bytes": {
+        "median": 122880.0,
+        "p90": 122880
+      },
+      "ttfb_ms": {
+        "median": 8.0,
+        "p90": 33
+      }
+    }
+  },
+  "samples": [
+    {
+      "group": 1,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1211,
+      "fcp_ms": 1251,
+      "click_paint_ms": 1252,
+      "click_button_ms": 1269,
+      "session_paint_ms": 3722,
+      "before_click_ms": 2470,
+      "transfer_size": 24876,
+      "load_ms": 1268,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 1,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 45,
+      "click_paint_ms": 47,
+      "click_button_ms": 46,
+      "session_paint_ms": 2522,
+      "before_click_ms": 2475,
+      "transfer_size": 0,
+      "load_ms": 44,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 1,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1207,
+      "fcp_ms": 1672,
+      "click_paint_ms": 1674,
+      "click_button_ms": 1673,
+      "session_paint_ms": 4149,
+      "before_click_ms": 2475,
+      "transfer_size": 24876,
+      "load_ms": 1671,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 1,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 9,
+      "fcp_ms": 471,
+      "click_paint_ms": 473,
+      "click_button_ms": 471,
+      "session_paint_ms": 2949,
+      "before_click_ms": 2476,
+      "transfer_size": 0,
+      "load_ms": 469,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 1,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 19,
+      "fcp_ms": 71,
+      "click_paint_ms": 72,
+      "click_button_ms": 71,
+      "session_paint_ms": 2543,
+      "before_click_ms": 2471,
+      "transfer_size": 0,
+      "load_ms": 70,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 2,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 55,
+      "click_paint_ms": 57,
+      "click_button_ms": 55,
+      "session_paint_ms": 2555,
+      "before_click_ms": 2498,
+      "transfer_size": 0,
+      "load_ms": 53,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 2,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 471,
+      "click_paint_ms": 473,
+      "click_button_ms": 466,
+      "session_paint_ms": 2944,
+      "before_click_ms": 2471,
+      "transfer_size": 0,
+      "load_ms": 464,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 2,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1233,
+      "fcp_ms": 1694,
+      "click_paint_ms": 1695,
+      "click_button_ms": 1688,
+      "session_paint_ms": 4181,
+      "before_click_ms": 2486,
+      "transfer_size": 24876,
+      "load_ms": 1687,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 2,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 7,
+      "fcp_ms": 44,
+      "click_paint_ms": 44,
+      "click_button_ms": 44,
+      "session_paint_ms": 2520,
+      "before_click_ms": 2476,
+      "transfer_size": 0,
+      "load_ms": 44,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 2,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1209,
+      "fcp_ms": 1253,
+      "click_paint_ms": 1255,
+      "click_button_ms": 1267,
+      "session_paint_ms": 3734,
+      "before_click_ms": 2479,
+      "transfer_size": 24876,
+      "load_ms": 1265,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 3,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 12,
+      "fcp_ms": 43,
+      "click_paint_ms": 44,
+      "click_button_ms": 42,
+      "session_paint_ms": 2522,
+      "before_click_ms": 2478,
+      "transfer_size": 0,
+      "load_ms": 41,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 3,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1210,
+      "fcp_ms": 1679,
+      "click_paint_ms": 1681,
+      "click_button_ms": 1680,
+      "session_paint_ms": 4163,
+      "before_click_ms": 2482,
+      "transfer_size": 24876,
+      "load_ms": 1678,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 3,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 9,
+      "fcp_ms": 495,
+      "click_paint_ms": 497,
+      "click_button_ms": 495,
+      "session_paint_ms": 2972,
+      "before_click_ms": 2475,
+      "transfer_size": 0,
+      "load_ms": 493,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 3,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 96,
+      "click_paint_ms": 97,
+      "click_button_ms": 95,
+      "session_paint_ms": 2574,
+      "before_click_ms": 2477,
+      "transfer_size": 0,
+      "load_ms": 94,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 3,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1216,
+      "fcp_ms": 1272,
+      "click_paint_ms": 1273,
+      "click_button_ms": 1282,
+      "session_paint_ms": 3750,
+      "before_click_ms": 2477,
+      "transfer_size": 24876,
+      "load_ms": 1281,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 4,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1211,
+      "fcp_ms": 1249,
+      "click_paint_ms": 1251,
+      "click_button_ms": 1269,
+      "session_paint_ms": 3726,
+      "before_click_ms": 2475,
+      "transfer_size": 24876,
+      "load_ms": 1267,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 4,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 35,
+      "fcp_ms": 77,
+      "click_paint_ms": 78,
+      "click_button_ms": 77,
+      "session_paint_ms": 2580,
+      "before_click_ms": 2502,
+      "transfer_size": 0,
+      "load_ms": 76,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 4,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 7,
+      "fcp_ms": 453,
+      "click_paint_ms": 454,
+      "click_button_ms": 451,
+      "session_paint_ms": 2930,
+      "before_click_ms": 2476,
+      "transfer_size": 0,
+      "load_ms": 450,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 4,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1216,
+      "fcp_ms": 1679,
+      "click_paint_ms": 1680,
+      "click_button_ms": 1678,
+      "session_paint_ms": 4151,
+      "before_click_ms": 2471,
+      "transfer_size": 24876,
+      "load_ms": 1677,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 4,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 9,
+      "fcp_ms": 61,
+      "click_paint_ms": 62,
+      "click_button_ms": 41,
+      "session_paint_ms": 2539,
+      "before_click_ms": 2477,
+      "transfer_size": 0,
+      "load_ms": 40,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 5,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1219,
+      "fcp_ms": 1684,
+      "click_paint_ms": 1686,
+      "click_button_ms": 1685,
+      "session_paint_ms": 4163,
+      "before_click_ms": 2477,
+      "transfer_size": 24876,
+      "load_ms": 1683,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 5,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 504,
+      "click_paint_ms": 505,
+      "click_button_ms": 486,
+      "session_paint_ms": 2981,
+      "before_click_ms": 2476,
+      "transfer_size": 0,
+      "load_ms": 485,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 5,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 33,
+      "fcp_ms": 82,
+      "click_paint_ms": 84,
+      "click_button_ms": 77,
+      "session_paint_ms": 2563,
+      "before_click_ms": 2479,
+      "transfer_size": 0,
+      "load_ms": 75,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 5,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1236,
+      "fcp_ms": 1281,
+      "click_paint_ms": 1282,
+      "click_button_ms": 1292,
+      "session_paint_ms": 3755,
+      "before_click_ms": 2473,
+      "transfer_size": 24876,
+      "load_ms": 1291,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 5,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 7,
+      "fcp_ms": 37,
+      "click_paint_ms": 39,
+      "click_button_ms": 38,
+      "session_paint_ms": 2516,
+      "before_click_ms": 2477,
+      "transfer_size": 0,
+      "load_ms": 36,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 6,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 31,
+      "fcp_ms": 68,
+      "click_paint_ms": 70,
+      "click_button_ms": 68,
+      "session_paint_ms": 2542,
+      "before_click_ms": 2472,
+      "transfer_size": 0,
+      "load_ms": 67,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 6,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1207,
+      "fcp_ms": 1253,
+      "click_paint_ms": 1255,
+      "click_button_ms": 1268,
+      "session_paint_ms": 3732,
+      "before_click_ms": 2477,
+      "transfer_size": 24876,
+      "load_ms": 1266,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 6,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 89,
+      "click_paint_ms": 90,
+      "click_button_ms": 82,
+      "session_paint_ms": 2562,
+      "before_click_ms": 2472,
+      "transfer_size": 0,
+      "load_ms": 81,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 6,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 10,
+      "fcp_ms": 491,
+      "click_paint_ms": 494,
+      "click_button_ms": 492,
+      "session_paint_ms": 2968,
+      "before_click_ms": 2474,
+      "transfer_size": 0,
+      "load_ms": 489,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 6,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1232,
+      "fcp_ms": 1693,
+      "click_paint_ms": 1694,
+      "click_button_ms": 1692,
+      "session_paint_ms": 4171,
+      "before_click_ms": 2477,
+      "transfer_size": 24876,
+      "load_ms": 1691,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 7,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 485,
+      "click_paint_ms": 487,
+      "click_button_ms": 485,
+      "session_paint_ms": 2962,
+      "before_click_ms": 2475,
+      "transfer_size": 0,
+      "load_ms": 483,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 7,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 80,
+      "click_paint_ms": 83,
+      "click_button_ms": 82,
+      "session_paint_ms": 2558,
+      "before_click_ms": 2475,
+      "transfer_size": 0,
+      "load_ms": 79,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 7,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1208,
+      "fcp_ms": 1248,
+      "click_paint_ms": 1250,
+      "click_button_ms": 1264,
+      "session_paint_ms": 3721,
+      "before_click_ms": 2471,
+      "transfer_size": 24876,
+      "load_ms": 1262,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 7,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 33,
+      "fcp_ms": 65,
+      "click_paint_ms": 66,
+      "click_button_ms": 62,
+      "session_paint_ms": 2545,
+      "before_click_ms": 2479,
+      "transfer_size": 0,
+      "load_ms": 61,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 7,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1209,
+      "fcp_ms": 1671,
+      "click_paint_ms": 1673,
+      "click_button_ms": 1667,
+      "session_paint_ms": 4146,
+      "before_click_ms": 2473,
+      "transfer_size": 24876,
+      "load_ms": 1665,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 8,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1208,
+      "fcp_ms": 1687,
+      "click_paint_ms": 1689,
+      "click_button_ms": 1670,
+      "session_paint_ms": 4159,
+      "before_click_ms": 2470,
+      "transfer_size": 24876,
+      "load_ms": 1668,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 8,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 11,
+      "fcp_ms": 41,
+      "click_paint_ms": 42,
+      "click_button_ms": 40,
+      "session_paint_ms": 2516,
+      "before_click_ms": 2474,
+      "transfer_size": 0,
+      "load_ms": 40,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 8,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1231,
+      "fcp_ms": 1272,
+      "click_paint_ms": 1273,
+      "click_button_ms": 1288,
+      "session_paint_ms": 3744,
+      "before_click_ms": 2471,
+      "transfer_size": 24876,
+      "load_ms": 1287,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 8,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 7,
+      "fcp_ms": 105,
+      "click_paint_ms": 105,
+      "click_button_ms": 87,
+      "session_paint_ms": 2577,
+      "before_click_ms": 2472,
+      "transfer_size": 0,
+      "load_ms": 87,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 8,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 29,
+      "fcp_ms": 479,
+      "click_paint_ms": 480,
+      "click_button_ms": 472,
+      "session_paint_ms": 2957,
+      "before_click_ms": 2477,
+      "transfer_size": 0,
+      "load_ms": 471,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 9,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 6,
+      "fcp_ms": 84,
+      "click_paint_ms": 85,
+      "click_button_ms": 82,
+      "session_paint_ms": 2561,
+      "before_click_ms": 2476,
+      "transfer_size": 0,
+      "load_ms": 81,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 9,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1219,
+      "fcp_ms": 1260,
+      "click_paint_ms": 1261,
+      "click_button_ms": 1275,
+      "session_paint_ms": 3738,
+      "before_click_ms": 2477,
+      "transfer_size": 24876,
+      "load_ms": 1274,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 9,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 16,
+      "fcp_ms": 50,
+      "click_paint_ms": 50,
+      "click_button_ms": 49,
+      "session_paint_ms": 2525,
+      "before_click_ms": 2475,
+      "transfer_size": 0,
+      "load_ms": 49,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 9,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1215,
+      "fcp_ms": 1681,
+      "click_paint_ms": 1682,
+      "click_button_ms": 1675,
+      "session_paint_ms": 4156,
+      "before_click_ms": 2474,
+      "transfer_size": 24876,
+      "load_ms": 1674,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 9,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 488,
+      "click_paint_ms": 489,
+      "click_button_ms": 481,
+      "session_paint_ms": 2962,
+      "before_click_ms": 2473,
+      "transfer_size": 0,
+      "load_ms": 480,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 10,
+      "mode": "html-js-hint",
+      "valid": true,
+      "ttfb_ms": 26,
+      "fcp_ms": 471,
+      "click_paint_ms": 473,
+      "click_button_ms": 471,
+      "session_paint_ms": 2955,
+      "before_click_ms": 2482,
+      "transfer_size": 0,
+      "load_ms": 469,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 10,
+      "mode": "html-js-direct",
+      "valid": true,
+      "ttfb_ms": 1226,
+      "fcp_ms": 1689,
+      "click_paint_ms": 1690,
+      "click_button_ms": 1683,
+      "session_paint_ms": 4164,
+      "before_click_ms": 2474,
+      "transfer_size": 24876,
+      "load_ms": 1682,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 10,
+      "mode": "html-hint",
+      "valid": true,
+      "ttfb_ms": 7,
+      "fcp_ms": 77,
+      "click_paint_ms": 78,
+      "click_button_ms": 77,
+      "session_paint_ms": 2551,
+      "before_click_ms": 2473,
+      "transfer_size": 0,
+      "load_ms": 76,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": 10,
+      "mode": "html-direct",
+      "valid": true,
+      "ttfb_ms": 1229,
+      "fcp_ms": 1270,
+      "click_paint_ms": 1271,
+      "click_button_ms": 1285,
+      "session_paint_ms": 3744,
+      "before_click_ms": 2473,
+      "transfer_size": 24876,
+      "load_ms": 1284,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": 10,
+      "mode": "html-js-both",
+      "valid": true,
+      "ttfb_ms": 8,
+      "fcp_ms": 86,
+      "click_paint_ms": 89,
+      "click_button_ms": 87,
+      "session_paint_ms": 2560,
+      "before_click_ms": 2471,
+      "transfer_size": 0,
+      "load_ms": 84,
+      "path": "/article",
+      "script": true,
+      "target_body_bytes": 122880,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/app.js",
+          "method": "GET",
+          "cookie": false,
+          "sent": 98304,
+          "purpose": "prefetch"
+        }
+      ]
+    }
+  ],
+  "separate_cases": [
+    {
+      "group": null,
+      "mode": "html-miss",
+      "valid": true,
+      "ttfb_ms": 1236,
+      "fcp_ms": 1280,
+      "click_paint_ms": 1282,
+      "click_button_ms": 1294,
+      "session_paint_ms": 3757,
+      "before_click_ms": 2475,
+      "transfer_size": 24876,
+      "load_ms": 1292,
+      "path": "/other",
+      "script": false,
+      "target_body_bytes": 49152,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/other",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": null,
+      "mode": "html-early-direct",
+      "valid": true,
+      "ttfb_ms": 1206,
+      "fcp_ms": 1245,
+      "click_paint_ms": 1245,
+      "click_button_ms": 1266,
+      "session_paint_ms": 1816,
+      "before_click_ms": 571,
+      "transfer_size": 24876,
+      "load_ms": 1267,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": null,
+      "mode": "html-early",
+      "valid": true,
+      "ttfb_ms": 13,
+      "fcp_ms": 1254,
+      "click_paint_ms": 1256,
+      "click_button_ms": 1272,
+      "session_paint_ms": 1841,
+      "before_click_ms": 585,
+      "transfer_size": 24876,
+      "load_ms": 1271,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 0,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": null,
+      "mode": "html-no-store",
+      "valid": true,
+      "ttfb_ms": 15,
+      "fcp_ms": 1294,
+      "click_paint_ms": 1296,
+      "click_button_ms": 1295,
+      "session_paint_ms": 3782,
+      "before_click_ms": 2486,
+      "transfer_size": 24876,
+      "load_ms": 1293,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 32768,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 8192,
+          "purpose": "prefetch"
+        },
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": null,
+      "mode": "html-cookie",
+      "valid": true,
+      "ttfb_ms": 9,
+      "fcp_ms": 47,
+      "click_paint_ms": 50,
+      "click_button_ms": 49,
+      "session_paint_ms": 2539,
+      "before_click_ms": 2489,
+      "transfer_size": 0,
+      "load_ms": 46,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": true,
+          "sent": 24576,
+          "purpose": "prefetch"
+        }
+      ]
+    },
+    {
+      "group": null,
+      "mode": "html-omit",
+      "valid": true,
+      "ttfb_ms": 1234,
+      "fcp_ms": 1269,
+      "click_paint_ms": 1271,
+      "click_button_ms": 1292,
+      "session_paint_ms": 3753,
+      "before_click_ms": 2482,
+      "transfer_size": 24876,
+      "load_ms": 1290,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 49152,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        },
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": true,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    },
+    {
+      "group": null,
+      "mode": "html-disabled",
+      "valid": true,
+      "ttfb_ms": 1208,
+      "fcp_ms": 1250,
+      "click_paint_ms": 1252,
+      "click_button_ms": 1266,
+      "session_paint_ms": 3732,
+      "before_click_ms": 2480,
+      "transfer_size": 24876,
+      "load_ms": 1264,
+      "path": "/article",
+      "script": false,
+      "target_body_bytes": 24576,
+      "requests": [
+        {
+          "path": "/article",
+          "method": "GET",
+          "cookie": false,
+          "sent": 24576,
+          "purpose": null
+        }
+      ]
+    }
+  ]
+}
