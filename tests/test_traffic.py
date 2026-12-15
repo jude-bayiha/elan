@@ -8,13 +8,14 @@ import unittest
 @unittest.skipUnless(shutil.which("gjs"), "Firefox counter tests require GJS")
 class TrafficTest(unittest.TestCase):
     def test_reports_do_not_overlap_or_leak(self):
-        js = (Path(__file__).parents[1] / "firefox/traffic.js").read_text()
+        folder = Path(__file__).parents[1] / "firefox"
+        js = (folder / "dispatch.js").read_text() + (folder / "traffic.js").read_text()
         run = subprocess.run(["gjs", "-c", js + """
 const timers = new Set(), log = [];
 const setTimeout = fn => {timers.add(fn); return fn;};
 const clearTimeout = id => timers.delete(id);
 function check(ok) { if (!ok) throw new Error(JSON.stringify(log)); }
-const first = new ElanTraffic.Log("0123","actif",row=>log.push(row));
+const first = new ElanTraffic.Log("0123","actif",row=>log.push(row),"priorite");
 for(const type of ["main_frame","stylesheet","script","image","imageset","sub_frame","private","beacon"])
   first.add(type);
 const init = first.initial();
@@ -36,5 +37,12 @@ check(log.length===3 && log[2].phase==="interrompue" && log[2].mode==="temoin");
 first.add("script");
 first.reset();
 check(!timers.size && log.length===3 && !JSON.stringify(log).includes("private"));
+const batch = {...ImageDispatch.counters(), rafales:1, examinees:4, prioritaires:1, differees:3, attente_max_ms:120};
+first.addBatch(batch);
+first.addBatch({...batch, attente_max_ms:90});
+check(timers.size===1);
+first.flush();
+check(log.length===4 && log[3].strategie==="priorite" && log[3].ordonnancement.differees===6 &&
+      log[3].ordonnancement.attente_max_ms===120 && !log[0].ordonnancement.rafales);
 """], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)

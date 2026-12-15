@@ -9,10 +9,11 @@ const ElanTraffic = (() => {
   const empty = () => ({js: 0, css: 0, polices: 0, images: 0, donnees: 0, medias: 0, cadres: 0, autres: 0});
 
   class Log {
-    constructor(page, mode, write) {
+    constructor(page, mode, write, strategy) {
       this.page = page;
       this.mode = mode;
       this.write = write;
+      this.strategy = strategy;
       this.after = false;
       this.total = empty();
       this.reset();
@@ -21,6 +22,7 @@ const ElanTraffic = (() => {
       clearTimeout(this.timer);
       this.timer = null;
       this.counts = empty();
+      this.order = ImageDispatch.counters();
       this.length = 0;
     }
     add(type) {
@@ -29,6 +31,13 @@ const ElanTraffic = (() => {
       this.counts[key]++;
       this.total[key]++;
       this.length++;
+      this.schedule();
+    }
+    addBatch(counts) {
+      ImageDispatch.merge(this.order, counts);
+      this.schedule();
+    }
+    schedule() {
       if (!this.after) return;
       // At most one timer per document. A busy app generates one small
       // batch per interval instead of a native message for each request.
@@ -41,8 +50,9 @@ const ElanTraffic = (() => {
       return counts;
     }
     flush() {
-      if (this.length) this.write({type: "activite", page: this.page, mode: this.mode,
-        phase: this.after ? "suite" : "interrompue", trafic: this.counts});
+      if (this.length || this.order.rafales) this.write({type: "activite", page: this.page, mode: this.mode,
+        strategie: this.strategy, ordonnancement: this.order, phase: this.after ? "suite" : "interrompue",
+        trafic: this.counts});
       this.reset();
     }
   }

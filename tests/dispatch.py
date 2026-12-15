@@ -13,7 +13,7 @@ ASSETS = {
     "data": ("/app.json", "application/json", b'{"ready":true}' + b" " * 32768),
 }
 CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "heavy", "route", *ASSETS)
-ARMS = ("plain", "control", "active")
+ARMS = ("plain", "control", "active", "default")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
 <script>
@@ -132,7 +132,7 @@ def configure(server, extension, png):
     server.starts = []
     if case == "fast":
         server.shaper.rate = 12500000
-    if arm != "plain":
+    if arm in ("active", "control"):
         # Model the user granting the optional permission. Only the
         # manifest in the disposable profile is changed for the active arm.
         manifest = extension / "manifest.json"
@@ -225,12 +225,26 @@ def verify(server, journal):
         assert not any(text in raw for text in ("127.0.0.1", "trial=dispatch", "fixture=private", "/p1.png"))
         rows = [json.loads(line) for line in raw.splitlines()]
         page = [r for r in rows if r["type"] == "page"][-1]
-        assert page["mode"] == ("actif" if server.arm == "active" else "temoin")
+        assert page["mode"] == ("temoin" if server.arm == "control" else "actif")
+        assert page["schema"] == 9
+        assert page["strategie"] == {"active": "priorite", "default": "demande", "control": "temoin"}[server.arm]
         assert result["navigation_ms"] == page["charge_ms"]
         assert not page["prechargements"] and not page["preconnexions"] and not page["octets_retenus"]
         assert all(not g["examinees"] for g in page["decisions"].values())
         if server.arm == "active" and server.case != "dynamic":
             assert page["exclusions"] == {"cookie": server.count}, page["exclusions"]
-        result["order"] = page.get("ordonnancement")
+        order = page["ordonnancement"]
+        if server.case == "dynamic":
+            assert not any(order.values()), order
+            late = [r for r in rows if r["type"] == "activite" and r["page"] == page["page"]]
+            assert sum(r["trafic"]["images"] for r in late) == server.count, late
+            for entry in late:
+                for k, n in entry["ordonnancement"].items():
+                    order[k] = max(n, order[k]) if k == "attente_max_ms" else order[k] + n
+        if server.arm in ("default", "control"):
+            assert not any(order.values()), order
+        if server.case in ("empty", "unplaced", "single"):
+            assert not order["differees"], order
+        result["order"] = order
     return dict(mode=server.scenario, body_bytes=server.sent, requests=len(server.starts) + 1,
                 starts=[s[:2] for s in server.starts], **result)

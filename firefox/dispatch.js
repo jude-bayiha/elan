@@ -9,6 +9,12 @@ class ImageDispatch {
       expirees: 0, replis: 0, attente_max_ms: 0};
   }
 
+  static merge(target, source) {
+    for (const key of Object.keys(target)) {
+      target[key] = key === "attente_max_ms" ? Math.max(target[key], source[key]) : target[key] + source[key];
+    }
+  }
+
   constructor({layout, now = () => performance.now(), delay = (f, ms) => setTimeout(f, ms),
                clear = id => clearTimeout(id)}) {
     this.layout = layout;
@@ -56,7 +62,7 @@ class ImageDispatch {
     tab.batch = null;
     const live = items.filter(i => i.send);
     if (live.length < 3) return this.release(batch);
-    const counts = tab.counts;
+    const counts = batch.counts = ImageDispatch.counters();
     counts.rafales++;
     counts.examinees += live.length;
     const fail = () => {
@@ -151,11 +157,15 @@ class ImageDispatch {
     if (tab.batch === batch) tab.batch = null;
     if (ahead) {
       const ms = Math.round(this.now() - batch.started);
-      tab.counts.attente_max_ms = Math.max(tab.counts.attente_max_ms, ms);
-      if (expired) tab.counts.expirees += batch.items.filter(i => i.send).length;
+      batch.counts.attente_max_ms = ms;
+      if (expired) batch.counts.expirees = batch.items.filter(i => i.send).length;
       for (const item of ahead) this.remove(item);
     }
     for (const item of batch.items) this.send(item);
+    if (batch.counts) {
+      ImageDispatch.merge(tab.counts, batch.counts);
+      tab.onBatch?.(batch.counts);
+    }
   }
 
   releaseAll(tab = null) {

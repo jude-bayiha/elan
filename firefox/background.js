@@ -109,6 +109,8 @@ const ready = ask({op: "ping"}).then(ok => {
 
 function fresh(observed = false) {
   return {page: crypto.randomUUID().replaceAll("-", ""), exclusions: {}, logged: false, observed,
+    strategie: control ? "temoin" : orderGranted ? (hints ? "mixte" : "priorite") :
+      hints ? "anticipation" : "demande",
     decisions: ElanChoices.create(), ordonnancement: ImageDispatch.counters(),
     queued: 0, resumed: 0, renderWaits: 0, prioritized: 0, served: 0, critical: 0, hidden: false, saveData: false,
     icons: 0, examined: 0, eligible: 0, added: 0, secondary: {}, external: 0, connections: 0, reused: 0, slowdowns: 0,
@@ -193,10 +195,11 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const previous = tab.stats;
   tab.stats = fresh(true);
   tab.navigatingUntil = 0;
-  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0, busy: () => pageBusy(tab),
-    counts: tab.stats.ordonnancement} : null;
   tab.documentRequest = d.requestId;
-  tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif", record);
+  const traffic = tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif",
+    record, tab.stats.strategie);
+  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0, busy: () => pageBusy(tab),
+    counts: tab.stats.ordonnancement, onBatch: counts => traffic.addBatch(counts)} : null;
   tab.redirects = new Map();
   tab.redirectOverflow = false;
   tab.early = [];
@@ -411,7 +414,7 @@ function handleView(tab, msg) {
   scheduler.wake();
   if (msg.measurement) {
     const result = {...msg.measurement, type: "vue", page: stats.page, mode: control ? "temoin" : "actif",
-      attentes_images: waits};
+      strategie: stats.strategie, attentes_images: waits};
     stats.viewCount = (stats.viewCount || 0) + 1;
     stats.lastView = result;
     record(result);
@@ -581,7 +584,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
     }
     scheduler.remove(job, slow);
     if (issue !== "assemble" && issue !== "rapide") stats.fallback++;
-    if (!control) record({type: "image", page: stats.page, issue,
+    if (!control) record({type: "image", page: stats.page, strategie: stats.strategie, issue,
       dependances_en_cours: job.dependencies || 0,
       attente_vue: Number(!!job.viewWait), apres_bilan: afterReport,
       attente_rendu: Number(!!job.renderWait), nouvelle_admission: Number(added), file_ms: job.wait || 0, prioritaire: Number(!!job.priority),
@@ -800,6 +803,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, controle_ms, modules, modules_anticipes, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});
     ElanChoices.sent(tab.stats, msg.outcomes);
+    const ordonnancement = tab.traffic.order;
     const trafic = tab.traffic.initial();
     Object.assign(tab.stats, {trafic, navigation: msg.navigation, wait: msg.wait});
     const canLearn = hints && !control && !msg.hidden && !msg.saveData;
@@ -821,7 +825,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
         origines_apprises: tab.origins.length, origines_tardives: tab.origins.filter(item => item.detached).length};
       tab.stats.anticipation = anticipation;
       record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
-        trafic, anticipation, navigation: msg.navigation,
+        trafic, anticipation, navigation: msg.navigation, strategie: tab.stats.strategie, ordonnancement,
         rendu, controle_ms, modules, modules_anticipes, decisions: tab.stats.decisions,
         attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
         prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,

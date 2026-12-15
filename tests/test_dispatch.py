@@ -145,9 +145,9 @@ start(a,[1,2,3],[0,0,0]); await step(3);
 start(a,[4,5],[0,0,0,0,2]); await step(5);
 check(!sent.length);
 await step(2);
-check(sent.join()==="5" && a.counts.rafales===1);
+check(sent.join()==="5");
 queue.headers(5,{statusCode:302}); await step(0);
-check(sent.length===5);
+check(sent.length===5 && a.counts.rafales===1);
 """)
 
     def test_global_and_per_document_limits(self):
@@ -170,8 +170,9 @@ let busy=true;
 a.busy=()=>busy;
 start(a,[1,2,3],[0,1,0]); await step(20);
 queue.dependencyDone(a);
-check(sent.join()==="2" && a.counts.avec_dependance===2 && !a.counts.prioritaires);
+check(sent.join()==="2");
 busy=false;
 queue.dependencyDone(a); await step(0);
 check(sent.join()==="2,1,3" && a.counts.attente_max_ms===20);
+check(a.counts.avec_dependance===2 && !a.counts.prioritaires);
 """)
