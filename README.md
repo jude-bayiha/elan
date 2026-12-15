@@ -1,6 +1,6 @@
 # Élan
 
-Élan is an experimental Firefox extension for Linux that helps pages become usable sooner on slow connections. It prioritizes visible images, learns which public resources Firefox discovers late, and measures how long a page takes to respond. A separate downloader handles direct HTTP links.
+Élan is an experimental Firefox extension for Linux that helps pages become usable sooner on slow connections. It measures the time to visible content and can give a page's existing requests priority before they leave Firefox. It runs on demand, with no speculative downloads or preconnections by default. A separate downloader handles direct HTTP links.
 
 [Firefox guide](docs/firefox.md) · [Benchmarks](docs/benchmarks.md) · [Downloader](docs/downloads.md) · [Roadmap](ROADMAP.md)
 
@@ -20,20 +20,21 @@ The installer adds per-user launchers and a native messaging host. The last comm
 
 ## Try it on a page
 
-1. Open a public page and select **Élan**. Check first paint and when visible images finish loading.
-2. Open **Rendu** (rendering) to inspect HTML timing and requests for styles, scripts, fonts, images and data before first paint.
-3. In **Réseau** (network), watch HTTP request counts before and after the initial report. Compare the time before sending the HTML request with the wait for the first byte of its response.
-4. In **Décisions** (decisions), inspect which resources qualified for preloading and why others were excluded. Reload the same path or visit three different public pages of the same site in one tab.
-5. Navigate within an application without reloading the document. **Vues** (views) shows the first visible change, estimated stability and network activity.
-6. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. Use **Bilan** (summary) or `./elan --stats` to compare timings and unused bytes.
+1. Open **Élan** in Firefox. To try request ordering, check **Priorité aux images visibles** and grant the optional **proxy** permission. This [per-request API](docs/firefox.md#priority-before-sending) lets Élan stagger individual departures. Élan provides no proxy server and preserves the route Firefox selected. Leave the box unchecked to use measurements and public image segmentation alone.
+2. Reload a public page with several images. Compare **Prioritaires / décalées** (prioritized / deferred) with **Images visibles chargées** (visible image load), first paint and full page load. A page that has no competing images can legitimately show two zeros.
+3. Open **Rendu** (rendering) for HTML, styles, scripts, fonts, images and data before first paint. **Réseau** (network) separates time before the document request from the wait for its response.
+4. Navigate within an application. **Vues** (views) shows the first visible change, estimated stability and network activity.
+5. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. Use `./elan --stats` to inspect results by strategy. Leave the optional hints in **Décisions** unchecked for an on-demand comparison.
 
 The [first paint diagnostic](docs/firefox.md#how-much-can-faster-rendering-help) in `./elan --stats` estimates how much faster each visible page could paint if the time to its first byte stayed the same. Run it locally without sharing your logs.
 
 ## How it works
 
-On a page with twenty photos, only two may be visible. The [scheduler](firefox/scheduler.js) gives those two priority when another request might help. Firefox continues the original download while the [local engine](elan_dl/browser_host.py) checks the byte ranges. A successful assembly tells you that Firefox used some parallel data. Compare elapsed times to see whether that helped.
+On a page with twenty photos, only two may be visible. If Firefox asks for many at once, the optional [request scheduler](firefox/dispatch.js) can let the visible photos leave first. It briefly holds only images confirmed well below the viewport. A burst of offscreen images can also yield to a pending stylesheet, script, font or data request. The original requests keep their cookies, headers, URLs and response bodies. The scheduler never needs to fetch a second copy.
 
-On repeat visits, Élan can preload a public stylesheet, font, script, versioned module or image. Version 0.10 can also [reuse evidence across paths](docs/firefox.md#moving-between-pages) and recognize a single public redirect within one CDN origin. After two different pages both use the same eligible late stylesheet or versioned script, Élan can ask Firefox to fetch it earlier on the next page. The cross-path budget is 128 KiB in estimated file sizes. **Réseau** reports unmatched predictions. The [three-page benchmark](docs/benchmarks.md#three-page-navigation) measures the potential gain and the cost of a miss.
+The [range scheduler](firefox/scheduler.js) is independent. Firefox continues a suitable public image download while the [local engine](elan_dl/browser_host.py) checks the byte ranges. A successful assembly tells you that Firefox used some parallel data. A visible image can gain priority even if it is too small or private for segmentation.
+
+**Optional experiment.** Enabling preloads and preconnections in **Décisions** for the current session lets Élan learn eligible public files on repeat visits and [reuse evidence across paths](docs/firefox.md#moving-between-pages). The [three-page benchmark](docs/benchmarks.md#three-page-navigation) measures the potential gain and the cost of a miss.
 
 During an in-page transition, Élan can delay extra image requests while the app imports code or fetches data. Élan never replays API calls.
 
@@ -43,7 +44,7 @@ The [standalone downloader](docs/downloads.md) accepts direct links from the com
 
 ## Privacy
 
-The extension can observe HTTP and HTTPS requests and modify selected responses. It is disabled in private browsing. Requests carrying cookies or authorization headers are ineligible for segmentation. Start with public pages that contain no sensitive data.
+The extension can observe HTTP and HTTPS requests and modify selected responses. It is disabled in private browsing. With the optional [proxy permission](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/onRequest), Élan may briefly hold original image requests, including requests with cookies. Matching to image elements stays in the extension. Requests carrying cookies or authorization headers are ineligible for segmentation. Start with public pages that contain no sensitive data.
 
 Local logging is enabled by default. The log records timestamps, byte counts and decision codes without URLs, domains or cookies. Clear **Journal local** to stop writing new records. See [local logs](docs/firefox.md#local-logs) for retention and deletion. Keep raw logs out of public issues and pull requests.
 

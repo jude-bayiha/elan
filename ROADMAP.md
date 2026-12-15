@@ -23,6 +23,11 @@ Validate measurements against control mode. Publish aggregate synthetic results 
 
 ## Reduce the wait for visible content
 
+- [x] Make learning, predictive preloads and preconnections opt-in. Give users an independent [on-demand policy](docs/firefox.md#priority-before-sending).
+- [x] Prioritize original image requests while preserving the browser's route, request headers and body. Exercise opt-in, revocation and a fixed proxy.
+- [x] Distinguish a blocked image from a saturated connection with equal-byte HTTP/1.1 and multiplexed HTTP/2 tests.
+- [ ] Estimate how often priority changes request order during real foreground visits. Check impacts on visible content, full page loads and application transitions separately.
+
 - [x] Break down time before sending the main request and try anonymous preconnections while awaiting HTML.
 - [x] Verify bounded cross-path reuse of public stylesheets and versioned scripts, including the cost of a miss.
 - [x] Isolate [next-document preparation](docs/benchmarks.md#click-to-first-paint) on a local site. Measure the full session, unused bytes, credential handling and early clicks.

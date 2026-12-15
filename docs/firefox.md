@@ -8,9 +8,9 @@ After `./installer.py`, optionally run `./installer.py --profil-principal` for y
 
 1. Open `about:debugging#/runtime/this-firefox` in your usual Firefox window. The **Activer Élan dans Firefox** shortcut opens the same page.
 2. Choose **Load Temporary Add-on…** and select **Elan-Firefox.zip** without extracting it. The extension can observe and modify HTTP and HTTPS resource loading. It is disabled in private browsing. Use public test pages without sensitive data.
-3. Reload a page and open **Élan**. **Actif** means the local engine responded. The assembly count shows whether an image used parallel data.
+3. Open **Élan**. **À la demande** is the default. To prioritize individual image requests, follow [Priority before sending](#priority-before-sending) and reload a page. The assembly count separately shows whether an image used parallel ranges.
 
-To update a prepared ZIP, run `./installer.py` and then `./installer.py --actualiser-module`. Remove the old temporary extension on the debugging page, load the ZIP again and check for **0.10.1**. Replacing the ZIP on disk leaves the loaded copy unchanged.
+To update a prepared ZIP, run `./installer.py` and then `./installer.py --actualiser-module`. Remove the old temporary extension on the debugging page, load the ZIP again and check for **0.11.0**. Replacing the ZIP on disk leaves the loaded copy unchanged.
 
 Repeat [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) after restarting stable Firefox because this prototype is unsigned. The usual profile opens no external debugging endpoint.
 
@@ -22,9 +22,23 @@ To stop, remove the temporary add-on or quit Firefox. To remove the ZIP, shortcu
 
 Open **Firefox avec Élan** from the application menu or run `./elan --firefox` after installation. This profile has separate history and cookies. The launcher leaves your usual profile untouched.
 
+## Priority before sending
+
+Check **Priorité aux images visibles** on the first panel, accept Firefox's **proxy** permission and reload the page. Clear the checkbox to revoke permission. A new temporary installation may need a new grant. **Suspendre** and **Mode témoin** release waiting requests and stop scheduling without revoking the permission. Reload after switching modes to start a comparable measurement.
+
+Firefox groups some [webRequest callbacks](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/ConduitsParent.sys.mjs) and [awaits all results in a batch](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/ConduitsChild.sys.mjs). Holding one member of such a batch can stall its neighbors. The optional [proxy.onRequest](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/onRequest) API exposes an earlier callback per channel. This is a broad permission. Élan registers only for HTTP(S) images, leaves unhandled requests alone and resolves scheduled ones with an empty list. [Firefox keeps its original proxy chain](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/ProxyChannelFilter.sys.mjs). Élan never provides a proxy, changes proxy settings, installs a certificate, or decrypts traffic. A [loopback routing test](../tests/dispatch.py) requires a preconfigured route to reach the test site.
+
+1. When the browser exposes the [navigate event](https://developer.mozilla.org/en-US/docs/Web/API/Navigation/navigate_event), a newly initiated navigation can hold new supplemental ranges for up to 200 ms. The event carries no destination into the background message. Élan leaves navigation and in-flight transfers alone. The main document's network event also protects it when no early signal is available.
+2. After Firefox decides to fetch an image, the [scheduler](../firefox/dispatch.js) collects the top frame's HTTP(S) GETs for roughly 4 ms. A burst of at least three can collect for up to 16 ms. The scheduler tracks up to 64 channels per tab and 192 overall. It skips private browsing, known cache hits, URLs with embedded credentials and URLs longer than 2,048 characters.
+3. The top-frame content script matches requested addresses to existing image elements inside the extension. It returns ranks, never image data. Only a box at least one quarter of a viewport below the fold can yield. Visible or explicitly high-priority uses take precedence over lower uses of the same URL. Unknown sizes pass. Missing or stale replies, a hidden page, data-saving mode, over 320 image elements or a 35 ms layout timeout release the group.
+4. A lower image waits only for an already requested visible image or a recent GET for a stylesheet, script, font or application data during page or view startup. The latter signal can coincide with unrelated background work. Élan never reissues the dependency. Scrolling, resizing, leaving the page, a mode change or losing the native host releases waiting images.
+5. The initial deadline is 220 ms from the first request in a burst. Visible response headers allow up to 450 ms total. For a single visible image of known length, the scheduler uses a 500,000 byte/s starting estimate and observed setup time to overlap subsequent setup with the visible transfer. Completion, cache hits and failures can end the wait sooner. These are timer targets. A busy browser may deliver timers later. Check the observed maximum and full page load, particularly on fast links.
+
+This approach changes the order of existing work. It cannot obtain unknown bytes before navigation, make a slow server answer sooner or increase Wi-Fi capacity. It leaves site-provided hints and Firefox's own speculation settings untouched.
+
 ## Read the panel
 
-Select the green double-chevron icon in the toolbar or extensions menu. The panel lists the version, time to first byte, first contentful paint (FCP), initial load, preconnections, preloads, ranges and successful assemblies. The badge counts successful assemblies. Reported bytes exclude hidden sizes and additional Élan requests.
+Select the green double-chevron icon in the toolbar or extensions menu. The panel lists the version, time to first byte, first contentful paint (FCP), initial load, ranges and successful assemblies. The badge counts successful assemblies. With priority enabled, **Prioritaires / décalées** counts original requests that went first and images that waited. **Décalage maximal hors écran** shows the longest observed wait of a deferred group. With only hints enabled, the two rows show preconnections and preloads. Reported bytes exclude hidden sizes and additional Élan requests.
 
 **Rendu** (rendering) separates document response, FCP, HTML parsing and DOMContentLoaded completion. [Largest Contentful Paint](https://developer.mozilla.org/en-US/docs/Web/API/LargestContentfulPaint) is provisional at reporting time. A dash indicates missing or indistinguishably short timings.
 
@@ -41,7 +55,7 @@ Two scripts active from 100–400 and 300–700 ms with FCP at 600 ms contribute
 
 **Avant l’envoi** includes the time from navigation start to sending the final document request. **Attente de la réponse** ends when the first byte arrives. The log shows medians of each duration separately. Adding two medians rarely reproduces the median total. **Sans correspondance** estimates the size of predicted files without a matching eligible page element at reporting time. Firefox may use a cached response or the page may use the file later.
 
-**Décisions** (decisions) explains selection for JavaScript, CSS and fonts. Choose **Cette page** for this tab, even with logging disabled, or **Journal local** for recorded active pages. Control mode measures rendering without selecting files.
+**Décisions** (decisions) includes the separate **Préchargements et préconnexions · session** switch. It starts off. Enabling it allows learning and issuing hints for the current extension session. Reload to start learning. Choose **Cette page** for this tab, even with logging disabled, or **Journal local** for recorded active pages. Control mode measures rendering without selecting files.
 
 - On the first visit, inspect retained files. Early discoveries have little room for improvement. Private responses and requests carrying cookies are excluded.
 - Reload in the same tab. **Préchargements lancés / prévus** compares issued hints with prior predictions. Firefox may already have discovered a file. Issuing a hint cannot establish a transfer or a gain.
@@ -90,12 +104,19 @@ Each line includes a schema version, UTC timestamp and event type. A random `pag
 | Event | Contents |
 | --- | --- |
 | `demarrage` | Host connection or logging reactivation |
-| `page` | Mode, first byte (`ttfb_ms`), FCP (`fcp_ms`), load (`charge_ms`), DNS, connection, response wait, bytes and counts |
+| `page` | Mode, strategy, request ordering, first byte (`ttfb_ms`), FCP (`fcp_ms`), load (`charge_ms`), DNS, connection, response wait, bytes and counts |
 | `image` | Outcome, origin category, elapsed time, expected size, initial bytes, probe, ranges, bytes read and inserted, cooldown |
 | `vue` | Mode, outcome, timings, volumes, scripts, identifiable modules, styles, data calls, delayed image ranges and truncation |
-| `activite` | Small batches of request counts after the initial report or for interrupted loads |
+| `activite` | Request counts and completed scheduling groups after the initial report or for interrupted loads |
 
-Schema 8 covers pages, images, views and activity. Once newer data exists, the summary separates older records and leaves them on disk. Startup retains the original format. Up to 64 events can wait in memory for the host. Network requests never wait for disk writes.
+Schema 9 covers pages, images, views and activity. Once newer data exists, the summary separates older records and leaves them on disk. Startup retains the original format. Up to 64 events can wait in memory for the host. Network requests never wait for disk writes.
+
+### Scheduling since schema 9
+
+- `strategie` identifies demand only (`demande`), original request priority (`priorite`), hints (`anticipation`), both (`mixte`) or control (`temoin`). The local CLI separates foreground timings by strategy. General active totals can pool several strategies. Compare like pages and look at the sample count for each metric.
+- `ordonnancement` reports completed groups (`rafales`), original requests examined (`examinees`), requests given priority (`prioritaires`), requests held (`differees`) and those held for a non-image dependency (`avec_dependance`). The last number is a subset of held requests. These are independent of segmentation eligibility and supplemental range counts.
+- `expirees` counts requests released at the safety deadline. `replis` counts requests released because classification failed or was unavailable. `attente_max_ms` is the maximum elapsed time from the first member's arrival to release of the deferred group. Group timers can include classification. A wait is never a measurement of time saved.
+- The page report closes its initial interval. A later group appears in exactly one `activite` record, including a group that settled in a different interval from the corresponding HTTP start. Only aggregate counters go to the native host.
 
 ### Coverage since schema 8
 
@@ -146,7 +167,7 @@ A zero [transfer size](https://developer.mozilla.org/en-US/docs/Web/API/Performa
 
 ## Resource selection
 
-Firefox manages connections, encryption, HTML parsing and JavaScript execution. HTTP/2 and HTTP/3 may multiplex requests. Élan can [preconnect](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preconnect) to up to two eligible external HTTPS origins previously seen on that site in the tab. Firefox may ignore hints. Linked pages are never prefetched.
+Firefox manages connections, encryption, HTML parsing and JavaScript execution. HTTP/2 and HTTP/3 may multiplex requests. The following learning, redirect and preload rules apply only when the session switch in **Décisions** is enabled. In that experiment Élan can [preconnect](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preconnect) to up to two eligible external HTTPS origins previously seen on that site in the tab. Firefox may ignore hints. Linked pages are never prefetched by Élan. [Image segmentation](#image-segmentation) works independently.
 
 ### Moving between pages
 
