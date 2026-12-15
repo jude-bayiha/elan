@@ -10,7 +10,7 @@ import time
 BUILDS = ("cdn-render-build", "cdn-render-build-control")
 CHUNKED = ("cdn-render-chunked", "cdn-render-cors", "cdn-render-blind")
 APPS = tuple("cdn-render-" + name + suffix for name in ("react", "svelte", "app") for suffix in ("", "-control"))
-APPS += ("cdn-render-graph", "cdn-render-rapid")
+APPS += ("cdn-render-graph", "cdn-render-rapid", "cdn-render-burst")
 MODES = ("cdn-render", "cdn-render-control", "cdn-render-private", "cdn-render-guard",
          "cdn-render-connect", "cdn-render-query", "cdn-render-referrer", *BUILDS, *CHUNKED, *APPS)
 APP = b'order.push("app");' + b' ' * 96000
@@ -20,7 +20,7 @@ def app_data(mode):
     if mode not in APPS:
         return APP
     mode = mode.removesuffix("-control")
-    if mode in ("cdn-render-app", "cdn-render-graph", "cdn-render-rapid"):
+    if mode in ("cdn-render-app", "cdn-render-graph", "cdn-render-rapid", "cdn-render-burst"):
         extra = b'import "./library.mjs";' if mode == "cdn-render-graph" else b""
         return extra + b'''const button=document.createElement("button");
         button.textContent="Accueil";
@@ -39,6 +39,7 @@ def application(mode):
     # React must retain the original HTML button. Svelte creates it on mount.
     markup = "<button>Accueil</button>" if mode.startswith("cdn-render-react") else ""
     rapid = mode == "cdn-render-rapid"
+    burst = mode == "cdn-render-burst"
     return f'<div id="app">{markup}</div><p id="status"></p>' + """
 <script>
 const original = document.querySelector("#app button");
@@ -65,8 +66,23 @@ window.nextView = async () => {
   document.body.append(hidden, visible);
   await new Promise(resolve => setTimeout(resolve, 95));
   history.replaceState(null, "", "#!/interne?filtre=secret-test");
-  """ if rapid else """history.pushState(null, "", "/interne?filtre=secret-test");""") + """
-  document.getElementById("status").textContent = "Chargement";
+  """ if rapid else """
+  await (await fetch("/prepared")).text();
+  window.pending = fetch("/inflight").then(r => r.text());
+  await new Promise(resolve => setTimeout(resolve, 95));
+  history.pushState(null, "", "/interne?filtre=secret-test");
+  const fragment = document.createDocumentFragment();
+  for (let i=0; i<350; i++) {
+    const node = document.createElement("span");
+    node.hidden = true;
+    fragment.append(node);
+  }
+  const notice = document.createElement("p");
+  notice.textContent = "Chargement";
+  fragment.append(notice);
+  document.body.append(fragment);
+  """ if burst else """history.pushState(null, "", "/interne?filtre=secret-test");""") + """
+  if (!window.pending) document.getElementById("status").textContent = "Chargement";
   const {prefix} = await import("/details.mjs");
   return prefix + await (await fetch("/suite")).text();
 };
@@ -76,7 +92,7 @@ window.testRoute = async () => {
   button.click();
   for (let i = 0; i < 100 && button.textContent === "Accueil"; i++)
     await new Promise(resolve => setTimeout(resolve, 20));
-  const ok = button.textContent === "Vue 2" && """ + (
+  const ok = button.textContent === "Vue 2" && (!window.pending || await window.pending === "ready") && """ + (
         'location.hash.startsWith("#!/interne")' if rapid else 'location.pathname === "/interne"') + """;
   window.routeDelay = Math.round(performance.now() - window.routeAt);
   await new Promise(resolve => setTimeout(resolve, 420));
@@ -157,6 +173,11 @@ onload=async()=>{{
         return server.app, "text/javascript"
     if mode == "cdn-render-graph" and path == "/library.mjs":
         return b"export const library = 1;", "application/javascript"
+    if mode == "cdn-render-burst" and path in ("/prepared", "/inflight"):
+        server.route_requests.append(path)
+        if path == "/inflight":
+            time.sleep(.36)
+        return b"ready", "text/plain"
     if mode in APPS and path in ("/details.mjs", "/suite"):
         server.route_requests.append(path)
         time.sleep(.34 if path == "/suite" else .08)
@@ -220,7 +241,8 @@ def verify(mode, visits, pages, cdn, views):
         control = mode.endswith("-control")
         graph = mode == "cdn-render-graph"
         expected = [] if control else ["style"] if graph else ["module", "style"]
-        assert cdn.route_requests == ["/details.mjs", "/suite"] * 2, cdn.route_requests
+        before = ["/prepared", "/inflight"] if mode == "cdn-render-burst" else []
+        assert cdn.route_requests == (before + ["/details.mjs", "/suite"]) * 2, cdn.route_requests
         assert first["js"]["retenues"] == int("module" in expected), first
         assert pages[-1]["modules_anticipes"] == int("module" in expected)
         assert all(p["modules"] == 1 + graph and p["controle_ms"] > 0 for p in pages[-2:]), pages[-1]["modules"]
@@ -237,6 +259,10 @@ def verify(mode, visits, pages, cdn, views):
             assert view["issue"] == "stable" and 0 < view["premier_ms"] <= view["controle_ms"] <= view["stable_ms"]
             assert view["stable_ms"] >= 400 and view["actif_donnees_ms"] >= 300, view
             assert view["js"] == view["modules"] == view["donnees"] == 1, view
+            if mode == "cdn-render-burst":
+                assert not (view["tronque"] or view["tronque_dom"] or view["tronque_reseau"]), view
+                assert view["donnees_recentes"] >= 1 and view["donnees_chevauchees"] == 1, view
+                assert view["chevauchement_ms"] >= 100 and view["premier_ms"] < view["controle_ms"], view
         # Only the warm-up and two complete loads create documents.
         assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
                                        for row in pages[-2:]), (len(pages), groups)
