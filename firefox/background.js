@@ -469,7 +469,7 @@ function exclude(stats, reasons) {
   for (const reason of reasons.slice(1)) stats.secondary[reason] = (stats.secondary[reason] || 0) + 1;
 }
 
-browser.webRequest.onBeforeSendHeaders.addListener(d => {
+function inspectImageRequest(d) {
   pending.delete(d.requestId);
   if (!enabled || control || d.tabId < 0 || d.incognito || d.frameId !== 0 || d.method !== "GET") return;
   const stats = tabs.get(d.tabId)?.stats;
@@ -490,16 +490,14 @@ browser.webRequest.onBeforeSendHeaders.addListener(d => {
   if (refresh && u.protocol !== "https:") reasons.push("condition_http");
   if (reasons.length) return exclude(stats, reasons);
   pending.set(d.requestId, {url: d.url, origin: u.origin, site: source.origin, stats, external, refresh, extendedQuery, accept});
-}, scope, ["requestHeaders"]);
+}
 
-function forget(d, reason) {
+function finishImage(d) {
   dispatch.finish(d.requestId);
+  const reason = d.error ? "reseau" : d.redirectUrl ? "redirection" : d.fromCache ? "cache" : "statut";
   skip(pending.get(d.requestId)?.stats, reason);
   pending.delete(d.requestId);
 }
-browser.webRequest.onCompleted.addListener(d => forget(d, d.fromCache ? "cache" : "statut"), scope);
-browser.webRequest.onErrorOccurred.addListener(d => forget(d, "reseau"), scope);
-browser.webRequest.onBeforeRedirect.addListener(d => forget(d, "redirection"), scope);
 
 function inspectResponse(d) {
   dispatch.headers(d.requestId, d);
@@ -546,8 +544,19 @@ function inspectResponse(d) {
   if (blocked(key)) return skip(stats, "attente");
   accelerate(d, stats, total, h.etag, external, key, mime, added, varies ? original.accept : "");
 }
-browser.webRequest.onHeadersReceived.addListener(inspectResponse, scope,
-  ["blocking", "responseHeaders"]);
+// Measurement-only mode needs neither image headers nor a blocking hook.
+function configureImages() {
+  const {onBeforeSendHeaders, onHeadersReceived, onCompleted, onErrorOccurred, onBeforeRedirect} = browser.webRequest;
+  const end = [onCompleted, onErrorOccurred, onBeforeRedirect];
+  onBeforeSendHeaders.removeListener(inspectImageRequest);
+  onHeadersReceived.removeListener(inspectResponse);
+  for (const event of end) event.removeListener(finishImage);
+  if (!enabled || control) return;
+  onBeforeSendHeaders.addListener(inspectImageRequest, scope, ["requestHeaders"]);
+  onHeadersReceived.addListener(inspectResponse, scope, ["blocking", "responseHeaders"]);
+  for (const event of end) event.addListener(finishImage, scope);
+}
+configureImages();
 
 // Keep displaying the original stream. Append the tail only when all ranges
 // have arrived, passed validation and match the same version.
@@ -746,6 +755,7 @@ function changeMode(op, ids) {
   else control = !control;
   configureHints();
   configureDispatch();
+  configureImages();
   scheduler.cancel(null, "pause");
   critical.clear();
   pending.clear();
