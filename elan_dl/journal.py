@@ -94,6 +94,17 @@ VIEW_COUNTS = {"premier_ms", "controle_ms", "stable_ms", "duree_ms", "ressources
                "css", "donnees", "octets_visibles", "actif_js_ms", "actif_donnees_ms",
                "attentes_images", "tronque"}
 VIEW = {"type", "page", "mode", "issue"} | VIEW_COUNTS
+TRAFFIC = ("js", "css", "polices", "images", "donnees", "medias", "cadres", "autres")
+NAV_TIMES = ("avant_requete_ms", "redirections_ms", "tls_ms", "autre_ms")
+NAVIGATION = {"mesuree", "redirections", *NAV_TIMES}
+PREDICTION = {"communs", "communs_retrouves", "octets_communs", "octets_sans_correspondance",
+              "rediriges", "redirections_retenues", "origines_apprises", "origines_tardives",
+              "origines_retrouvees", "avant_html"}
+PAGE_V8 = PAGE_V7 | {"trafic", "navigation", "anticipation"}
+IMAGE_V8 = IMAGE_V7 | {"apres_bilan"}
+VIEW_EXTRA = {"tronque_dom", "tronque_reseau", "donnees_chevauchees", "chevauchement_ms", "donnees_recentes"}
+VIEW_V8 = VIEW | VIEW_EXTRA
+ACTIVITY = {"type", "page", "mode", "phase", "trafic"}
 VIEW_ENDS = ("stable", "remplacee", "masquee", "quitte", "expiration")
 DEPENDENCIES = ("js", "css", "polices")
 DECISION_COUNTS = ("examinees", "retenues", "nouvelles", "proposees", "lancees_nouvelles")
@@ -103,6 +114,8 @@ NOT_SENT = {
     "chemin_change": "autre page", "expiration": "prédiction expirée",
     "deja_connue": "déjà découverte par Firefox", "sans_entete": "en-tête de page indisponible",
     "module_indisponible": "préchargement de module indisponible",
+    "budget_commun": "budget interpages dépassé",
+    "page_non_confirmee": "aucune seconde page de confirmation",
 }
 DEPENDENCY_SKIPS = {
     **REQUEST_SKIPS,
@@ -128,10 +141,18 @@ DEPENDENCY_SKIPS = {
     "police_prechargee": "police déjà préchargée", "police_tardive": "police demandée après le chargement",
     "confirmation_police": "seconde demande de police attendue", "quota_famille": "plafond de la famille",
     "quota_fichiers": "trois fichiers déjà retenus", "budget": "budget de 384 Kio épuisé",
+    "redirection_http": "redirection HTTP",
+    "redirection_interne": "redirection sans réponse HTTP 3xx",
+    "redirection_cache": "redirection en cache",
+    "redirection_refusee": "chaîne de redirection non admissible",
+    "url_modifiee": "adresse de réponse différente",
+    "statut_3xx": "statut 3xx sans redirection confirmée",
 }
 
 
 def version(event):
+    if event.keys() in (PAGE_V8, IMAGE_V8, VIEW_V8, ACTIVITY):
+        return 8
     if event.keys() in (PAGE_V7, IMAGE_V7, VIEW):
         return 7
     if event.keys() in (PAGE_V6, IMAGE_V6):
@@ -221,11 +242,46 @@ def _decisions(event):
             and sum(row["retenues"] for row in data.values()) <= 3)
 
 
+def _counters(data, fields):
+    return type(data) is dict and data.keys() == set(fields) and all(count(n) for n in data.values())
+
+
+def _diagnostics(event):
+    if "trafic" not in event:
+        return True
+    nav, hints = event["navigation"], event["anticipation"]
+    if not (_counters(event["trafic"], TRAFFIC) and _counters(nav, NAVIGATION)
+            and _counters(hints, PREDICTION)):
+        return False
+    return (nav["mesuree"] <= 1 and (nav["mesuree"] or not any(nav.values()))
+            and nav["avant_requete_ms"] <= event["ttfb_ms"]
+            and nav["redirections_ms"] + nav["autre_ms"] <= nav["avant_requete_ms"]
+            and nav["tls_ms"] <= event["connexion_ms"]
+            and hints["communs_retrouves"] <= min(hints["communs"], event["retrouves"])
+            and hints["communs"] <= min(2, event["prechargements"])
+            and bool(hints["communs"]) == bool(hints["octets_communs"])
+            and hints["octets_communs"] <= 128 * 1024
+            and hints["octets_sans_correspondance"] <= 384 * 1024
+            and hints["rediriges"] <= event["prechargements"]
+            and hints["redirections_retenues"] <= sum(g["retenues"] for g in event["decisions"].values())
+            and hints["origines_tardives"] <= hints["origines_apprises"] <= 2
+            and max(hints["origines_retrouvees"], hints["avant_html"]) <= event["preconnexions"]
+            and (event["mode"] == "actif" or not (any(hints.values()) or event["preconnexions"]
+                                                 or event["prechargements"])))
+
+
 def _view(event):
     if (event["mode"] not in MODES or event["issue"] not in VIEW_ENDS
             or not all(count(event[k]) for k in VIEW_COUNTS)):
         return False
     duration, stable = event["duree_ms"], event["stable_ms"]
+    if "tronque_dom" in event:
+        if (not all(count(event[k]) for k in VIEW_EXTRA)
+                or max(event["tronque_dom"], event["tronque_reseau"]) != event["tronque"]
+                or event["donnees_recentes"] > 128 or event["donnees_chevauchees"] > 512
+                or event["chevauchement_ms"] > duration
+                or (event["chevauchement_ms"] and not event["donnees_chevauchees"])):
+            return False
     return (duration <= 8000 and event["tronque"] <= 1 and event["ressources"] <= 512
             and event["modules"] <= event["js"]
             and event["js"] + event["donnees"] + event["css"] <= event["ressources"]
@@ -247,15 +303,19 @@ def valid(event):
         return True
     if not isinstance(event.get("page"), str) or not re.fullmatch(r"[0-9a-f]{32}", event["page"]):
         return False
-    if event.keys() == VIEW and event["type"] == "vue":
+    if event.keys() == ACTIVITY and event["type"] == "activite":
+        return (event["mode"] in MODES and event["phase"] in ("suite", "interrompue")
+                and _counters(event["trafic"], TRAFFIC) and sum(event["trafic"].values()) > 0)
+    if event.keys() in (VIEW, VIEW_V8) and event["type"] == "vue":
         return _view(event)
-    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6, PAGE_V7) and event["type"] == "page":
+    if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6, PAGE_V7, PAGE_V8) and event["type"] == "page":
         skips = event["exclusions"]
         return (event["mode"] in MODES and type(skips) is dict and skips.keys() <= SKIPS.keys()
                 and all(count(v) for v in skips.values())
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "mode", "exclusions",
-                                                                "motifs_secondaires", "rendu", "decisions"})
-                and _coverage(event) and _render(event) and _decisions(event)
+                                                                "motifs_secondaires", "rendu", "decisions",
+                                                                "trafic", "navigation", "anticipation"})
+                and _coverage(event) and _render(event) and _decisions(event) and _diagnostics(event)
                 and ("modules" not in event or (
                     event["modules"] <= event["rendu"]["familles"]["js"]["nombre"]
                     and event["modules_anticipes"] <= event["rendu"]["familles"]["js"]["anticipes"]
@@ -268,13 +328,14 @@ def valid(event):
                 and event.get("supplement_768", 0) <= min(3, event.get("hors_budget", 0))
                 and bool(event.get("hors_budget")) == bool(event.get("octets_hors_budget"))
                 and event["tailles_nulles"] <= event["ressources"] and event["prechargements"] <= 3)
-    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6, IMAGE_V7) and event["type"] == "image":
+    if event.keys() in (IMAGE, IMAGE_V2, IMAGE_V3, IMAGE_V4, IMAGE_V5, IMAGE_V6, IMAGE_V7, IMAGE_V8) and event["type"] == "image":
         return (isinstance(event["issue"], str) and event["issue"] in OUTCOMES
                 and all(count(event[k]) for k in event.keys() - {"type", "page", "issue"})
                 and event.get("externe", 0) <= 1 and event.get("temporisation", 0) <= 1
                 and event.get("prioritaire", 0) <= 1 and event.get("file_ms", 0) <= 2500
                 and event.get("nouvelle_admission", 0) <= 1 and event.get("attente_rendu", 0) <= 1
                 and event.get("attente_vue", 0) <= event.get("attente_rendu", 0)
+                and event.get("apres_bilan", 0) <= 1
                 and event.get("sonde_octets", 0) <= event["octets_attendus"] // 4
                 and 1 <= event["octets_attendus"] <= 16 * 1024**2 and event["requetes"] <= 2
                 and event["octets_inseres"] <= event["octets_lus"]
@@ -394,7 +455,12 @@ def _decision_summary(rows):
 
 def _view_summary(rows):
     finished = [r for r in rows if r["issue"] == "stable"]
+    complete = [r for r in finished if not r["tronque"]]
     return {"nombre": len(rows), "issues": dict(Counter(r["issue"] for r in rows)),
+            "documents": len({v["page"] for v in rows}),
+            "stable_complet_ms": _periods(r["stable_ms"] for r in complete),
+            "chevauchement_ms": _periods(r["chevauchement_ms"] for r in finished if r.get("donnees_chevauchees")),
+            **{k: sum(v.get(k, 0) for v in rows) for k in sorted(VIEW_EXTRA - {"chevauchement_ms"})},
             **{k: _periods(r[k] for r in finished) for k in ("premier_ms", "controle_ms", "stable_ms")},
             **{k: sum(r[k] for r in rows) for k in ("js", "modules", "css", "donnees", "octets_visibles",
                                                      "attentes_images", "tronque", "ressources")},
@@ -402,8 +468,23 @@ def _view_summary(rows):
                for k, family in (("actif_js_ms", "js"), ("actif_donnees_ms", "donnees"))}}
 
 
+def _diagnostic_summary(rows, activity):
+    def traffic(items):
+        return {k: sum(r["trafic"][k] for r in items) for k in TRAFFIC}
+
+    nav = [r["navigation"] for r in rows if r["navigation"]["mesuree"]]
+    foreground = [r for r in rows if not r["onglet_masque"]]
+    return {"initial": traffic(rows),
+            **{phase: traffic([r for r in activity if r["phase"] == phase]) for phase in ("suite", "interrompue")},
+            "navigation": {k: _periods((r[k] for r in nav), include_zero=True) for k in NAV_TIMES},
+            "redirections": sum(r["redirections"] for r in nav),
+            "anticipation": {k: sum(p["anticipation"][k] for p in rows) for k in sorted(PREDICTION)},
+            "premier_plan": {"pages": len(foreground),
+                             **{k: _periods(p[k] for p in foreground) for k in ("ttfb_ms", "fcp_ms", "charge_ms")}}}
+
+
 def summary():
-    batches = {i: [] for i in range(1, 8)}
+    batches = {i: [] for i in range(1, 9)}
     invalid = 0
     for line in _lines():
         try:
@@ -423,8 +504,9 @@ def summary():
     schema = max((key for key, rows in batches.items() if rows), default=1)
     pages = {mode: [] for mode in MODES}
     views = {mode: [] for mode in MODES}
+    activity = {mode: [] for mode in MODES}
     skips, secondary, outcomes = Counter(), Counter(), Counter()
-    read = inserted = requests = external = stopped = added = 0
+    read = inserted = requests = external = stopped = added = late = 0
     for event in batches[schema]:
         if event["type"] == "page":
             pages[event["mode"]].append(event)
@@ -432,7 +514,10 @@ def summary():
             secondary.update(event.get("motifs_secondaires", {}))
         elif event["type"] == "vue":
             views[event["mode"]].append(event)
+        elif event["type"] == "activite":
+            activity[event["mode"]].append(event)
         elif event["type"] == "image":
+            late += event.get("apres_bilan", 0)
             outcomes[event["issue"]] += 1
             read += event["octets_lus"]
             inserted += event["octets_inseres"]
@@ -441,6 +526,7 @@ def summary():
             added += int(event.get("nouvelle_admission", 0) and event["issue"] == "assemble")
             stopped += event.get("temporisation", 0)
     modes = {mode: {"pages": len(rows),
+                    "diagnostic": _diagnostic_summary(rows, activity[mode]) if schema >= 8 else None,
                     "vues": _view_summary(views[mode]) if schema >= 7 else None,
                     "controle_ms": _periods(p.get("controle_ms", 0) for p in rows),
                     "modules": sum(p.get("modules", 0) for p in rows),
@@ -463,12 +549,46 @@ def summary():
             "modes": modes, "images": sum(outcomes.values()) - outcomes["rapide"],
             "assemblages": outcomes["assemble"], "externes_assemblees": external,
             "temporisations": stopped, "rapides": outcomes["rapide"],
-            "nouveaux_assemblages": added,
+            "nouveaux_assemblages": added, "images_apres_bilan": late,
             "motifs_secondaires": {SKIPS[k]: n for k, n in secondary.most_common()},
             "requetes": requests, "octets_lus": read, "octets_inseres": inserted,
             "octets_inutilises": read - inserted, "lignes_ignorees": invalid,
             "replis": {OUTCOMES[k]: n for k, n in outcomes.most_common() if k not in ("assemble", "rapide")},
             "exclusions": {SKIPS[k]: n for k, n in skips.most_common()}}
+
+
+def _display_diagnostics(data, views):
+    visible = data["premier_plan"]
+    print(f"  Premier plan · {visible['pages']} chargements restés visibles")
+    for k, label in (("ttfb_ms", "Premier octet"), ("fcp_ms", "Premier affichage"), ("charge_ms", "Fin")):
+        metric = visible[k]
+        if metric["n"]:
+            print(f"    {label} · médiane {metric['mediane_ms']} ms · p90 {metric['p90_ms']} ms")
+    for k, label in (("initial", "Avant le bilan"), ("suite", "Après le bilan"), ("interrompue", "Sans bilan")):
+        counts = data[k]
+        if sum(counts.values()):
+            print(f"  {label} · {sum(counts.values())} départs HTTP(S) · " +
+                  " · ".join(f"{n} {name}" for name, n in counts.items() if n))
+    if data["navigation"]["avant_requete_ms"]["n"]:
+        print(f"  Avant la requête du document · {data['redirections']} redirections visibles au total")
+        for k, name in zip(NAV_TIMES, ("Délai total", "Redirections", "TLS dans la connexion", "Autres délais")):
+            metric = data["navigation"][k]
+            print(f"    {name} · médiane {metric['mediane_ms']} ms · p90 {metric['p90_ms']} ms")
+    a = data["anticipation"]
+    print(f"  Fichiers communs · {a['communs_retrouves']} retrouvés sur {a['communs']} lancés · "
+          f"{a['octets_communs']} octets prévus")
+    print(f"  Redirections publiques · {a['redirections_retenues']} retenues · {a['rediriges']} anticipées")
+    print(f"  Préconnexions · {a['origines_apprises']} origines retenues dont {a['origines_tardives']} "
+          f"sans élément · {a['avant_html']} avant le HTML · {a['origines_retrouvees']} origines revues")
+    print(f"  Préchargements sans correspondance · {a['octets_sans_correspondance']} octets estimés")
+    if views["nombre"]:
+        print(f"  Vues sur {views['documents']} documents · {views['tronque_dom']} relevés DOM partiels · "
+              f"{views['tronque_reseau']} relevés réseau partiels")
+        print(f"  Appels de données avant transition · {views['donnees_recentes']} déjà terminés · "
+              f"{views['donnees_chevauchees']} terminés pendant la vue")
+        full = views["stable_complet_ms"]
+        if full["n"]:
+            print(f"  Vues stables complètes · médiane {full['mediane_ms']} ms sur {full['n']} vues")
 
 
 def display(report):
@@ -487,6 +607,9 @@ def display(report):
                 print(f"  {name} · médiane {metric['mediane_ms']} ms · "
                       f"p90 {metric['p90_ms']} ms · {metric['n']} mesures")
         print(f"  {group['prechargements']} préchargements · {group['octets_visibles']} octets visibles")
+        if group.get("diagnostic") and (group["pages"] or group["vues"]["nombre"] or
+                any(sum(group["diagnostic"][k].values()) for k in ("suite", "interrompue"))):
+            _display_diagnostics(group["diagnostic"], group["vues"])
         if group["vues"] is not None:
             views = group["vues"]
             print(f"  Au démarrage · {group['modules']} modules repérés · {group['modules_anticipes']} anticipés")
@@ -551,6 +674,8 @@ def display(report):
                       f"({group['octets_hors_budget']} octets) sur {group['pages_hors_budget']} pages")
                 print(f"  Simulation à 768 Kio · {group['supplement_768']} fichiers supplémentaires possibles")
     print(f"\nImages assemblées · {report['assemblages']} sur {report['images']} tentatives")
+    if report["schema"] >= 8:
+        print(f"  Relevés d’images commencés après le bilan · {report['images_apres_bilan']}")
     if report["schema"] >= 4:
         print(f"Assemblages rendus possibles par les nouvelles règles · {report['nouveaux_assemblages']}")
     if report["schema"] >= 2:

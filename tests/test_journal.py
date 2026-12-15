@@ -25,6 +25,66 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 
 class JournalTest(unittest.TestCase):
+    def test_request_batches_and_preexisting_data_are_separate(self):
+        counts = dict.fromkeys(journal.TRAFFIC, 0)
+        activity = dict(type="activite", page=PAGE["page"], mode="actif", phase="suite",
+                        trafic=dict(counts, donnees=9, js=8))
+        view = dict(type="vue", page=PAGE["page"], mode="actif", issue="stable",
+                    **dict.fromkeys(journal.VIEW_COUNTS | journal.VIEW_EXTRA, 0))
+        view.update(duree_ms=800, premier_ms=65, stable_ms=600, donnees_chevauchees=2,
+                    chevauchement_ms=351, donnees_recentes=3)
+        for row in (activity, dict(activity, phase="interrompue"), view,
+                    dict(view, tronque=1, tronque_dom=1, stable_ms=250)):
+            self.assertTrue(request("journal", event=row))
+        for bad in (dict(activity, trafic=counts), dict(activity, trafic=dict(counts, js=True)),
+                    dict(activity, trafic=dict(counts, url="secret")), dict(activity, phase="secret"),
+                    dict(activity, mode="secret"), dict(activity, trafic=None),
+                    dict(view, tronque=1), dict(view, tronque_dom=True), dict(view, donnees_recentes=129),
+                    dict(view, chevauchement_ms=801), dict(view, donnees_chevauchees=0)):
+            self.assertFalse(journal.record(bad), bad)
+        report = request("bilan")
+        self.assertEqual(report["schema"], 8)
+        mode = report["modes"]["actif"]
+        self.assertEqual(mode["pages"], 0)
+        self.assertEqual(mode["diagnostic"]["suite"]["donnees"], 9)
+        self.assertEqual(mode["diagnostic"]["interrompue"]["js"], 8)
+        self.assertEqual(mode["vues"]["documents"], 1)
+        self.assertEqual(mode["vues"]["stable_complet_ms"]["mediane_ms"], 600)
+        self.assertEqual(mode["vues"]["tronque_dom"], 1)
+        self.assertEqual(mode["vues"]["chevauchement_ms"]["n"], 2)
+        self.assertNotIn("secret", self.path.read_text())
+
+    def test_schema_eight_validates_diagnostics_before_storage(self):
+        families = {k: dict.fromkeys(journal.FAMILY, 0) for k in journal.FAMILIES}
+        families["css"].update(nombre=15, anticipes=1, octets=985000, inconnues=4)
+        render = dict.fromkeys(journal.RENDER, 0)
+        render.update(familles=families, html_octets=230)
+        blank = dict.fromkeys(journal.DECISION_COUNTS, 0)
+        blank.update(exclusions={}, non_lancees={})
+        hints = dict.fromkeys(journal.PREDICTION, 0)
+        hints.update(communs=1, communs_retrouves=1, octets_communs=10000, avant_html=1)
+        nav = dict(mesuree=1, avant_requete_ms=28, redirections=1, redirections_ms=4, tls_ms=10, autre_ms=1)
+        traffic = dict.fromkeys(journal.TRAFFIC, 0)
+        page = {**dict.fromkeys(journal.PAGE_V8, 0), **PAGE_V2, "images_examinees": 4,
+                "motifs_secondaires": {}, "rendu": render, "trafic": dict(traffic, css=4),
+                "decisions": dict(js=blank, css=dict(blank, proposees=1), polices=blank),
+                "navigation": nav, "anticipation": hints}
+        image = {**dict.fromkeys(journal.IMAGE_V8, 0), **IMAGE_V2, "apres_bilan": 1}
+        for row in (PAGE_V2, page, image):
+            self.assertTrue(request("journal", event=row), row)
+        for bad in (dict(page, trafic=dict(traffic, secret=1)), dict(page, navigation=dict(nav, tls_ms=24)),
+                    dict(page, anticipation=dict(hints, communs=0)), dict(page, anticipation=dict(hints, avant_html=3)),
+                    dict(page, anticipation=dict(hints, octets_communs=131073)), dict(page, anticipation=None),
+                    dict(page, navigation=dict(nav, mesuree=0)), dict(image, apres_bilan=-1)):
+            self.assertFalse(journal.record(bad), bad)
+        result = journal.summary()
+        self.assertEqual((result["schema"], result["anciens"], result["images_apres_bilan"]), (8, 1, 1))
+        diag = result["modes"]["actif"]["diagnostic"]
+        self.assertEqual(diag["initial"]["css"], 4)
+        self.assertEqual(diag["navigation"]["avant_requete_ms"]["mediane_ms"], 28)
+        self.assertEqual(diag["anticipation"]["communs_retrouves"], 1)
+        self.assertIn("Fichiers communs", subprocess.check_output([ELAN, "--stats"], text=True))
+
     def test_views_stay_separate_from_pages_and_interrupted_measurements(self):
         view = dict(type="vue", page=PAGE["page"], mode="actif", issue="stable", duree_ms=820,
                     premier_ms=140, controle_ms=460, stable_ms=610, ressources=5, js=2, modules=1,
