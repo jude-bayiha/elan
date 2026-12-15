@@ -26,11 +26,17 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 class JournalTest(unittest.TestCase):
     def test_medians_and_nearest_rank_share_the_same_sorted_sample(self):
-        self.assertEqual(journal._periods([0]), {"n": 0, "mediane_ms": None, "p90_ms": None})
-        self.assertEqual(journal._periods([0, 7, 6, 13, 2]),
+        values = journal._Metrics(timings=("first",), including_zero=("dns",))
+        values.add({"first": 0, "dns": 0})
+        self.assertEqual(values.report()["first"], {"n": 0, "mediane_ms": None, "p90_ms": None})
+        for n in (7, 6, 13, 2):
+            values.add({"first": n})
+        self.assertEqual(values.report()["first"],
                          {"n": 4, "mediane_ms": 6, "p90_ms": 13})
-        self.assertEqual(journal._periods(reversed(range(11)), include_zero=True),
-                         {"n": 11, "mediane_ms": 5, "p90_ms": 9})
+        for n in range(10, 0, -1):
+            values.add({"dns": n})
+        self.assertEqual(values.report()["dns"], {"n": 11, "mediane_ms": 5, "p90_ms": 9})
+        self.assertEqual(values.report()["first"]["n"], 4)
 
     def test_summary_changes_schema_without_mixing_modes_or_losing_bad_lines(self):
         counts = dict.fromkeys(journal.TRAFFIC, 0)

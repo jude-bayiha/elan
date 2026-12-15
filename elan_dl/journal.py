@@ -423,8 +423,10 @@ def _lines():
     return (line for part in _snapshot() for line in part.splitlines())
 
 
-def _periods(samples, include_zero=False):
-    times = sorted(v for v in samples if v > 0 or include_zero)
+def _periods(times):
+    # These lists belong to the accumulator. Keep their sorted prefix
+    # across reports so a few appended samples require only a short merge.
+    times.sort()
     n = len(times)
     # Use the same order for the median and the nearest-rank percentile.
     middle = round((times[(n - 1) // 2] + times[n // 2]) / 2) if n else None
@@ -448,7 +450,7 @@ class _Metrics:
                 values.append(value)
 
     def report(self):
-        return {**self.totals, **{key: _periods(values, include_zero=True) for key, values in self.timings.items()}}
+        return {**self.totals, **{key: _periods(values) for key, values in self.timings.items()}}
 
 
 def _labelled(counts, labels):
