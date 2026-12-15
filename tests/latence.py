@@ -14,7 +14,7 @@ def main():
         for mode in (reversed(order) if pair % 2 else order):
             result = sample(mode, secure=True, test_zip=True)
             first, second = result["visits"]
-            page = result["journal"][-1]
+            page = next(e for e in reversed(result["journal"]) if e["type"] == "page")
             assert result["image_bytes"] == len(png(256, 384)) * 2
             assert first["preloads"] == 0 and second["preloads"] == int(mode == "cdn-late")
             assert page["type"] == "page" and page["charge_ms"] == second["load"]
