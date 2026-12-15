@@ -20,7 +20,7 @@ import zlib
 
 from elan_dl import firefox, profil_principal
 from .debit import Pacer
-from . import rendu
+from . import navigation, rendu
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -127,11 +127,15 @@ class Handler(BaseHTTPRequestHandler):
             self.server.reported.set()
         self.send_response(204)
         self.end_headers()
-        if self.path == "/result" and (self.server.scenario not in REPEAT or len(self.server.results) == 2):
+        mode = self.server.scenario
+        expected = navigation.visits(mode) if mode in navigation.MODES else 2 if mode in REPEAT else 1
+        if self.path == "/result" and len(self.server.results) == expected:
             self.server.done.set()
 
     def do_GET(self):
         scenario = self.server.scenario
+        if scenario in navigation.MODES and self.path not in ("/warm", "/already-open"):
+            return navigation.serve(self)
         if scenario in rendu.MODES and self.path not in ("/warm", "/already-open"):
             return rendu.serve(self)
         if self.path.startswith("/gallery-") and scenario.startswith("gallery"):
@@ -440,6 +444,8 @@ def sample(mode, debug=False, secure=False, test_zip=False):
             cdn.site = url.rstrip("/")
             server.cdn_url = f"https://127.0.0.1:{cdn.server_port}/"
             server.ranges = cdn.ranges
+            if mode in navigation.MODES:
+                navigation.setup(server, cdn)
             if mode in rendu.MODES:
                 cdn.font = rendu.font_data()
                 cdn.app = server.app = rendu.app_data(mode)
@@ -560,7 +566,7 @@ const waitReport = setInterval(async () => {
             button = {"paused": "toggle", "control": "control", "shared-control": "control", "cdn-control": "control",
                       "gallery-control": "control", "cdn-render-control": "control",
                       "cdn-render-build-control": "control", "nolog": "logging"}.get(mode)
-            if mode in rendu.APPS and mode.endswith("-control"):
+            if mode in (*rendu.APPS, *navigation.MODES) and mode.endswith("-control"):
                 button = "control"
             if button:
                 # Use the extension's own panel and button. The click stays in the
@@ -625,7 +631,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg.op === "start" && sender.url === target && """ + json.dumps(mode) + """ === "gallery-tabs") {
     browser.tabs.create({url:target+"other",active:false});
   }
-  if (msg.op === 'loaded' && sender.url.split('?')[0] === target) {
+  if (msg.op === 'loaded' && (sender.url.split('?')[0] === target || sender.url.startsWith(target+'section-'))) {
     fetch(target+'stats', {method:'POST', body:JSON.stringify({...snapshot(sender.tab.id),conditionVisible})});
     if (""" + json.dumps(mode) + """ === "report") {
       browser.tabs.create({url:browser.runtime.getURL("popup.html"), active:false});
@@ -673,7 +679,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
             assert all(marker not in raw for marker in ("127.0.0.1", "image.png", "test=present", "secret-test", "original-test",
                                                         server.image_tag.strip('"'), "theme.css", "probe.ttf", "app.js", "0a4c17bf",
                                                         "customer", "fit=cover", "v=20261214", "http://", "https://",
-                                                        "/interne", "details.mjs", "/suite"))
+                                                        "/interne", "details.mjs", "/suite", "abc01234",
+                                                        "/section-", "discover.js", "/inflight", "/prepared"))
             events = [json.loads(line) for line in raw.splitlines()]
             if mode in ("direct", "direct-fast", "no-host", "blocked"):
                 assert not events, events
@@ -702,6 +709,10 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                     sent = page["rendu"]["familles"][key]["anticipes"]
                     assert counts["proposees"] == sent + sum(counts["non_lancees"].values()), counts
                 assert sum(g["nombre"] for g in page["rendu"]["familles"].values()) == page["ressources"], page
+                if mode in navigation.MODES:
+                    check = navigation.verify(mode, server.results, pages, cdn)
+                    return {"mode": mode, **server.results[-1], "visits": server.results,
+                            "journal": events, "network_test": check}
                 if mode in rendu.MODES:
                     check = rendu.verify(mode, server.results, pages, cdn, [e for e in events if e["type"] == "vue"])
                     return {"mode": mode, **server.results[-1], "visits": server.results,
