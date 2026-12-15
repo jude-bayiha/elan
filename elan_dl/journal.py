@@ -94,6 +94,7 @@ VIEW_COUNTS = {"premier_ms", "controle_ms", "stable_ms", "duree_ms", "ressources
                "attentes_images", "tronque"}
 VIEW = {"type", "page", "mode", "issue"} | VIEW_COUNTS
 TRAFFIC = ("js", "css", "polices", "images", "donnees", "medias", "cadres", "autres")
+TRAFFIC_KEYS = frozenset(TRAFFIC)
 NAV_TIMES = ("avant_requete_ms", "redirections_ms", "tls_ms", "autre_ms")
 NAVIGATION = {"mesuree", "redirections", *NAV_TIMES}
 PREDICTION = {"communs", "communs_retrouves", "octets_communs", "octets_sans_correspondance",
@@ -106,6 +107,7 @@ VIEW_V8 = VIEW | VIEW_EXTRA
 ACTIVITY = {"type", "page", "mode", "phase", "trafic"}
 VIEW_ENDS = ("stable", "remplacee", "masquee", "quitte", "expiration")
 DEPENDENCIES = ("js", "css", "polices")
+DEPENDENCY_KEYS = frozenset(DEPENDENCIES)
 DECISION_COUNTS = ("examinees", "retenues", "nouvelles", "proposees", "lancees_nouvelles")
 DECISION_KEYS = set(DECISION_COUNTS) | {"exclusions", "non_lancees"}
 NOT_SENT = {
@@ -203,25 +205,29 @@ def _render(event):
     families = data["familles"]
     if type(families) is not dict or families.keys() != FAMILIES.keys():
         return False
+    resources = unknown = preloads = 0
+    size = data["html_octets"]
     for row in families.values():
-        if type(row) is not dict or row.keys() != FAMILY or not all(count(v) for v in row.values()):
+        if not _counters(row, FAMILY):
             return False
         if (row["avant"] > row["nombre"] or row["inconnues"] > row["nombre"]
                 or row["actif_ms"] > event["fcp_ms"] or (not event["fcp_ms"] and row["avant"])):
             return False
-    def total(k):
-        return sum(row[k] for row in families.values())
-    return (total("nombre") == event["ressources"] and total("inconnues") == event["tailles_nulles"]
-            and total("anticipes") == event["prechargements"]
-            and total("octets") + data["html_octets"] == event["octets_visibles"])
+        resources += row["nombre"]
+        unknown += row["inconnues"]
+        preloads += row["anticipes"]
+        size += row["octets"]
+    return (resources == event["ressources"] and unknown == event["tailles_nulles"]
+            and preloads == event["prechargements"] and size == event["octets_visibles"])
 
 
 def _decisions(event):
     if "decisions" not in event:
         return True
     data = event["decisions"]
-    if type(data) is not dict or data.keys() != set(DEPENDENCIES):
+    if type(data) is not dict or data.keys() != DEPENDENCY_KEYS:
         return False
+    proposed = retained = 0
     for key, row in data.items():
         if (type(row) is not dict or row.keys() != DECISION_KEYS
                 or not all(count(row[k]) for k in DECISION_COUNTS)):
@@ -240,19 +246,20 @@ def _decisions(event):
                 or (event["mode"] == "temoin" and (row["examinees"] or row["proposees"]))
                 or (event["onglet_masque"] and row["retenues"])):
             return False
-    return (sum(row["proposees"] for row in data.values()) <= 3
-            and sum(row["retenues"] for row in data.values()) <= 3)
+        proposed += row["proposees"]
+        retained += row["retenues"]
+    return proposed <= 3 and retained <= 3
 
 
 def _counters(data, fields):
-    return type(data) is dict and data.keys() == set(fields) and all(count(n) for n in data.values())
+    return type(data) is dict and data.keys() == fields and all(map(count, data.values()))
 
 
 def _diagnostics(event):
     if "trafic" not in event:
         return True
     nav, hints = event["navigation"], event["anticipation"]
-    if not (_counters(event["trafic"], TRAFFIC) and _counters(nav, NAVIGATION)
+    if not (_counters(event["trafic"], TRAFFIC_KEYS) and _counters(nav, NAVIGATION)
             and _counters(hints, PREDICTION)):
         return False
     return (nav["mesuree"] <= 1 and (nav["mesuree"] or not any(nav.values()))
@@ -307,7 +314,7 @@ def valid(event):
         return False
     if event.keys() == ACTIVITY and event["type"] == "activite":
         return (event["mode"] in MODES and event["phase"] in ("suite", "interrompue")
-                and _counters(event["trafic"], TRAFFIC) and sum(event["trafic"].values()) > 0)
+                and _counters(event["trafic"], TRAFFIC_KEYS) and sum(event["trafic"].values()) > 0)
     if event.keys() in (VIEW, VIEW_V8) and event["type"] == "vue":
         return _view(event)
     if event.keys() in (PAGE, PAGE_V2, PAGE_V3, PAGE_V4, PAGE_V5, PAGE_V6, PAGE_V7, PAGE_V8) and event["type"] == "page":
