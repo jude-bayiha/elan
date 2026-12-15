@@ -6,12 +6,11 @@ import json
 import shlex
 import shutil
 from elan_dl.firefox import ADDON_ID, HOST_ID
-from elan_dl import profil_principal
+from elan_dl import APP_ID, profil_principal
 from pathlib import Path
 import tempfile
 import zipfile
 
-APP_ID = "io.elan.Download"
 SOURCE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 APP = DATA / APP_ID / "elan.pyz"
@@ -71,7 +70,7 @@ def install_firefox():
     for name in EXT_FILES:
         put(EXTENSION / name, (SOURCE / "firefox" / name).read_text())
     put(EXTENSION / ".elan", MARKER)
-    put(HELPER, f"#!/bin/sh\n# {MARKER}\nexec /usr/bin/python3 {shlex.quote(str(APP))} --hote-navigation\n", 0o755)
+    put(HELPER, f"#!/bin/sh\n# {MARKER}\nexec /usr/bin/python3 -I -S {shlex.quote(str(APP))} --hote-navigation\n", 0o755)
     put(HOST, json.dumps({
         "name": HOST_ID, "description": "Élan pour Firefox",
         "type": "stdio", "path": str(HELPER), "allowed_extensions": [ADDON_ID]

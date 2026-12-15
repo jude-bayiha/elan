@@ -9,9 +9,8 @@ import os
 from pathlib import Path
 import re
 import stat
-from statistics import median
 
-from .firefox import APP_ID
+from . import APP_ID
 
 CURRENT = "navigation.jsonl"
 PREVIOUS = "navigation.1.jsonl"
@@ -421,8 +420,10 @@ def _lines():
 
 def _periods(samples, include_zero=False):
     times = sorted(v for v in samples if v > 0 or include_zero)
-    return {"n": len(times), "mediane_ms": round(median(times)) if times else None,
-            "p90_ms": times[math.ceil(len(times) * .9) - 1] if times else None}
+    n = len(times)
+    # Use the same order for the median and the nearest-rank percentile.
+    middle = round((times[(n - 1) // 2] + times[n // 2]) / 2) if n else None
+    return {"n": n, "mediane_ms": middle, "p90_ms": times[math.ceil(n * .9) - 1] if n else None}
 
 
 def _render_summary(rows):

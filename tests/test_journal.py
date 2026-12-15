@@ -25,6 +25,13 @@ ELAN = Path(__file__).parents[1] / "elan"
 
 
 class JournalTest(unittest.TestCase):
+    def test_medians_and_nearest_rank_share_the_same_sorted_sample(self):
+        self.assertEqual(journal._periods([0]), {"n": 0, "mediane_ms": None, "p90_ms": None})
+        self.assertEqual(journal._periods([0, 7, 6, 13, 2]),
+                         {"n": 4, "mediane_ms": 6, "p90_ms": 13})
+        self.assertEqual(journal._periods(reversed(range(11)), include_zero=True),
+                         {"n": 11, "mediane_ms": 5, "p90_ms": 9})
+
     def test_request_batches_and_preexisting_data_are_separate(self):
         counts = dict.fromkeys(journal.TRAFFIC, 0)
         activity = dict(type="activite", page=PAGE["page"], mode="actif", phase="suite",

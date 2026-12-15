@@ -9,8 +9,9 @@ import subprocess
 import tempfile
 import time
 
+from . import APP_ID
+
 ADDON_ID = "navigation@elan.local"
-APP_ID = "io.elan.Download"
 HOST_ID = "io.elan.navigation"
 BASE = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / APP_ID
 PROFILE = BASE / "firefox-profil"

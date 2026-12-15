@@ -8,6 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
+from . import APP_ID
 from .cli import number, size
 from .engine import MAX_STREAMS, STANDARD_MAX, Cancelled, DownloadError, download, filename
 
@@ -227,7 +228,7 @@ class Window(Adw.ApplicationWindow):
 
 def launch(url, limit):
     GLib.set_application_name("Élan")
-    app = Adw.Application(application_id="io.elan.Download",
+    app = Adw.Application(application_id=APP_ID,
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.connect("activate", lambda a: Window(a, url, limit).present())
     return app.run([])
