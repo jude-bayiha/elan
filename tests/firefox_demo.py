@@ -20,7 +20,7 @@ import zlib
 
 from elan_dl import firefox, profil_principal
 from .debit import Pacer
-from . import navigation, rendu, traffic
+from . import document, navigation, rendu, traffic
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +117,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        if self.server.scenario in document.MODES:
+            return document.serve(self)
         if self.server.scenario == "traffic":
             return traffic.serve(self)
         value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -136,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         scenario = self.server.scenario
+        if scenario in document.MODES:
+            return document.serve(self)
         if scenario == "traffic":
             return traffic.serve(self)
         if scenario in navigation.MODES and self.path not in ("/warm", "/already-open"):
@@ -464,6 +468,8 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                    "network.trr.mode": 5, "network.proxy.type": 1, "network.proxy.http": "127.0.0.1",
                    "network.proxy.http_port": 9, "network.proxy.ssl": "127.0.0.1",
                    "network.proxy.ssl_port": 9, "network.proxy.no_proxies_on": "127.0.0.1"}
+        if mode == "html-disabled":
+            options["network.prefetch-next"] = False
         if mode == "archive":
             (d / "Downloads").mkdir()
             options.update({"browser.download.useDownloadDir": True, "browser.download.folderList": 2,
@@ -482,13 +488,14 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                 journal.parent.parent.mkdir(parents=True, exist_ok=True)
                 journal.parent.touch()
             extension = Path(env["XDG_DATA_HOME"]) / firefox.APP_ID / "firefox"
-            if mode == "traffic":
+            if mode == "traffic" or mode in document.MODES:
                 if not secure or not test_zip:
                     raise ValueError("Le test du trafic nécessite --https --zip.")
                 server.image = png(3, 3)
                 p = launch_zip(d, extension, env, options, output, url + "warm")
                 try:
-                    return traffic.verify(server, journal)
+                    fixture = traffic if mode == "traffic" else document
+                    return fixture.verify(server, journal)
                 finally:
                     server.reported.set()
                     p.terminate()
@@ -898,7 +905,7 @@ def main():
         result = sample(mode, args.debug, args.https, args.zip)
         print(json.dumps(result), flush=True)
         assert result["valid"], result
-        if mode == "traffic" or mode.startswith(("cdn-", "gallery")):
+        if mode == "traffic" or mode in document.MODES or mode.startswith(("cdn-", "gallery")):
             continue
         if mode == "archive":
             assert not result["ranges"], result
