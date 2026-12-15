@@ -7,6 +7,23 @@ import unittest
 
 @unittest.skipUnless(shutil.which("gjs"), "GJS est nécessaire pour les mesures JS")
 class RenderTest(unittest.TestCase):
+    def test_navigation_breakdown_does_not_charge_tls_twice(self):
+        self.check("""
+const nav={requestStart:145,responseStart:345,redirectStart:0,redirectEnd:60,redirectCount:1,
+           domainLookupStart:62,domainLookupEnd:75,connectStart:75,secureConnectionStart:92,connectEnd:126};
+const data=ElanRender.navigation(nav);
+const n=data.navigation;
+assert(n.mesuree && n.avant_requete_ms===145 && n.redirections_ms===60 && n.tls_ms===34);
+assert(n.autre_ms===21 && n.redirections===1 && data.connect===51 && data.wait===200);
+assert(data.ttfb===data.wait+n.avant_requete_ms);
+const reused=ElanRender.navigation({...nav,secureConnectionStart:0,connectEnd:75});
+assert(reused.navigation.tls_ms===0 && reused.connect===0);
+for(const invalid of [undefined,{...nav,requestStart:0},{...nav,responseStart:12}]) {
+  const result=ElanRender.navigation(invalid);
+  assert(Object.values(result.navigation).every(n=>n===0) && !result.wait);
+}
+""")
+
     def check(self, test):
         script = (Path(__file__).parents[1] / "firefox/rendu.js").read_text()
         script += (Path(__file__).parents[1] / "firefox/views.js").read_text()

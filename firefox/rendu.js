@@ -62,5 +62,22 @@ const ElanRender = (() => {
       tronque: Number(truncated), familles: families};
   }
 
-  return {measure, classify, union};
+  function navigation(nav) {
+    const elapsed = (end, start) => end > start ? Math.round(end - start) : 0;
+    const dns = elapsed(nav?.domainLookupEnd, nav?.domainLookupStart);
+    const connect = elapsed(nav?.connectEnd, nav?.connectStart);
+    const ttfb = Math.round(nav?.responseStart || 0);
+    const measured = nav?.requestStart > 0 && nav.responseStart >= nav.requestStart;
+    const before = measured ? Math.round(nav.requestStart) : 0;
+    const redirects = measured ? Math.min(before, elapsed(nav.redirectEnd, nav.redirectStart)) : 0;
+    // TLS is a subset of connection setup. The residual can also include
+    // cache, service worker, scheduling and timestamp rounding.
+    const tls = measured && nav.secureConnectionStart > 0 ?
+      Math.min(connect, elapsed(nav.connectEnd, nav.secureConnectionStart)) : 0;
+    return {ttfb, dns, connect, wait: measured ? ttfb - before : 0, navigation: {
+      mesuree: Number(measured), avant_requete_ms: before, redirections_ms: redirects,
+      redirections: measured ? nav.redirectCount || 0 : 0, tls_ms: tls,
+      autre_ms: Math.max(0, before - redirects - dns - connect)}};
+  }
+  return {measure, classify, union, navigation};
 })();
