@@ -58,6 +58,17 @@ assert(key("") === key("#lecture") && key("#/articles") !== key("#/details"));
 assert(key("#!/one") !== key("#!/two") && key("","?p=1") !== key("","?p=2"));
 """)
 
+    def test_data_that_crosses_a_route_change_has_its_own_window(self):
+        self.check("""
+const rows = [item("early","fetch",200,1130), item("overlap","fetch",600,1080,100),
+              item("second","xmlhttprequest",750,1050,200), item("previous","fetch",960,995),
+              item("future","fetch",800,1700), item("same","fetch",1050,1100,10)];
+const result=ElanViews.summary(rows,new Set(),1000,1400,1010,1050,1100,false,"stable",true);
+assert(result.ressources===1 && result.donnees===1 && result.octets_visibles===10);
+assert(result.donnees_chevauchees===2 && result.chevauchement_ms===80 && result.actif_donnees_ms===50);
+assert(result.tronque===1 && result.tronque_dom===1 && result.tronque_reseau===0);
+""")
+
     def test_overlap_and_redaction(self):
         self.check("""
 const data = [item("a.js?token=secret","script",30,95,430), item("bundle","link",15,55),

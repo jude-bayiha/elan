@@ -44,16 +44,27 @@ const ElanViews = (() => {
     return loc.pathname + loc.search + (/^#!?\//.test(loc.hash) ? loc.hash : "");
   }
 
-  function summary(entries, sources, start, end, first, control, last, truncated, issue) {
+  const lookback = 750;
+  function summary(entries, sources, start, end, first, control, last, networkCut, issue, domCut = false) {
     const duration = Math.min(8000, Math.max(0, Math.round(end - start)));
     const elapsed = stamp => stamp ? Math.min(duration, Math.max(1, Math.round(stamp - start))) : 0;
     const result = {issue, duree_ms: duration, premier_ms: elapsed(first), controle_ms: elapsed(control),
-      stable_ms: issue === "stable" ? elapsed(last) : 0, tronque: Number(truncated),
+      stable_ms: issue === "stable" ? elapsed(last) : 0, tronque: Number(networkCut || domCut),
+      tronque_dom: Number(domCut), tronque_reseau: Number(networkCut), donnees_chevauchees: 0,
       ressources: 0, js: 0, modules: 0, css: 0, donnees: 0, octets_visibles: 0};
-    const hints = new Map(), busy = {js: [], donnees: []};
+    const hints = new Map(), busy = {js: [], donnees: []}, overlaps = [];
     for (const e of entries) {
-      if (e.startTime < start || e.responseEnd > end) continue;
+      if (e.responseEnd > end) continue;
       const family = ElanRender.classify(e, hints);
+      if (e.startTime < start) {
+        // Overlap is evidence of concurrency, not of causation. Keep
+        // starts and bytes tied to the original measurement window.
+        if (family === "donnees" && e.startTime >= start - lookback && e.responseEnd > start) {
+          result.donnees_chevauchees++;
+          overlaps.push([0, e.responseEnd - start]);
+        }
+        continue;
+      }
       result.ressources++;
       result.octets_visibles += e.transferSize || 0;
       if (family === "js" && isModule(e, sources)) result.modules++;
@@ -62,6 +73,7 @@ const ElanViews = (() => {
       result[family]++;
       busy[family].push([e.startTime - start, (e.responseEnd || e.startTime + e.duration) - start]);
     }
+    result.chevauchement_ms = Math.min(duration, ElanRender.union(overlaps));
     for (const key of ["js", "donnees"]) {
       result["actif_" + key + "_ms"] = Math.min(duration, ElanRender.union(busy[key]));
     }
@@ -82,6 +94,7 @@ const ElanViews = (() => {
       clearTimeout(view.timeout);
       clearTimeout(view.timer);
       cancelAnimationFrame(view.frame);
+      if (view.mutations.takeRecords().length || view.targets.size) view.domCut = true;
       view.mutations.disconnect();
       if (view.observer) {
         collect(view, view.observer.takeRecords());
@@ -93,7 +106,7 @@ const ElanViews = (() => {
         if (sources.size >= 128) break;
       }
       const measurement = view.first || view.entries.length ? summary(view.entries, sources, view.start, end,
-        view.first, view.control, view.last, view.truncated, issue) : null;
+        view.first, view.control, view.last, view.networkCut, issue, view.domCut) : null;
       send("view-end", view, {measurement});
     }
 
@@ -112,10 +125,11 @@ const ElanViews = (() => {
 
     function collect(view, entries) {
       for (const entry of entries) {
-        if (entry.startTime < view.start) continue;
-        if (view.entries.length >= 512) { view.truncated = true; break; }
-        view.entries.push(entry);
+        if (entry.startTime < view.start - lookback) continue;
         const family = ElanRender.classify(entry, view.hints);
+        if (entry.startTime < view.start && (family !== "donnees" || entry.responseEnd <= view.start)) continue;
+        if (view.entries.length >= 512) { view.networkCut = true; break; }
+        view.entries.push(entry);
         if (["js", "css", "donnees", "polices"].includes(family)) {
           view.last = Math.max(view.last, entry.responseEnd || performance.now());
         }
@@ -130,28 +144,39 @@ const ElanViews = (() => {
       batch: for (const change of changes) {
         const added = change.addedNodes;
         for (let i = 0; i < (added.length || 1); i++) {
-          if (++inspected > 128 || view.targets.size >= 32) { view.truncated = true; break batch; }
+          if (++inspected > 2048) { view.domCut = true; break batch; }
           const node = added[i] || change.target;
           if (node.nodeType === Node.COMMENT_NODE) continue;
           const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
           if (!el || el === document.body || el === document.documentElement || view.targets.has(el) ||
               el.closest("head,script,style,noscript,template")) continue;
+          if (view.targets.size >= 512) { view.domCut = true; break batch; }
           view.targets.add(el);
         }
       }
+      drain(view);
+    }
+
+    function drain(view) {
       if (view.frame || !view.targets.size) return;
       view.frame = requestAnimationFrame(() => {
         view.frame = 0;
         if (view !== current || document.hidden) return;
+        const stamp = performance.now();
+        let checked = 0;
         for (const el of view.targets) {
+          if (++checked > 32 || (checked > 1 && performance.now() - stamp >= 3)) break;
+          view.targets.delete(el);
           if (!el.isConnected || !visible(el)) continue;
-          view.last = performance.now();
+          view.last = Math.max(view.last, stamp);
           if (!view.first) view.first = view.last;
           if (!view.control && hasControl(el, visible)) view.control = view.last;
-          if (view.control) break;
+          // The remaining mutations belong to the same or an earlier
+          // frame. Neither visual question requires further layout reads.
+          if (view.control) { view.targets.clear(); break; }
         }
-        view.targets.clear();
-        schedule(view);
+        drain(view);
+        if (!view.frame && view.first) schedule(view, Math.max(0, 200 - (performance.now() - view.last)));
       });
     }
 
@@ -162,7 +187,7 @@ const ElanViews = (() => {
       if (current) finish(current, "remplacee");
       if (document.hidden) return;
       const view = current = {seq: ++serial, start: performance.now(), first: 0, control: 0, last: 0,
-        targets: new Set(), entries: [], hints: new Map(), frame: 0, truncated: false};
+        targets: new Set(), entries: [], hints: new Map(), frame: 0, domCut: false, networkCut: false};
       send("view-start", view, {epoch: performance.timeOrigin + view.start});
       view.mutations = new MutationObserver(changes => mutations(view, changes));
       view.mutations.observe(document, {childList: true, subtree: true, characterData: true,
