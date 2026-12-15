@@ -193,7 +193,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const previous = tab.stats;
   tab.stats = fresh(true);
   tab.navigatingUntil = 0;
-  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0,
+  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0, busy: () => pageBusy(tab),
     counts: tab.stats.ordonnancement} : null;
   tab.documentRequest = d.requestId;
   tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif", record);
@@ -361,13 +361,22 @@ const dynamic = {urls: http, types: [...dependencies.types, "xmlhttprequest"]};
 browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = tabs.get(d.tabId);
   if (!enabled || !tab?.stats.observed || d.frameId !== 0 || d.incognito) return;
-  if (tab.transfers.size < 256) tab.transfers.set(d.requestId, {start: d.timeStamp, data: d.type === "xmlhttprequest"});
+  if (tab.transfers.size < 256) tab.transfers.set(d.requestId,
+    {start: d.timeStamp, data: d.type === "xmlhttprequest", get: d.method === "GET"});
 }, dynamic);
+function pageBusy(tab) {
+  // Never wait behind a long poll or steady background activity.
+  if (tab.stats.logged && !tab.view && tab.navigatingUntil <= performance.now()) return false;
+  const since = Date.now() - 400;
+  for (const transfer of tab.transfers.values()) if (transfer.get && transfer.start >= since) return true;
+  return false;
+}
 function endTransfer(d) {
   const tab = tabs.get(d.tabId);
   const request = tab?.transfers?.get(d.requestId);
   if (!request) return;
   tab.transfers.delete(d.requestId);
+  dispatch.dependencyDone(tab.dispatch);
   if (tab.view) scheduler.wake();
 }
 browser.webRequest.onCompleted.addListener(endTransfer, dynamic);

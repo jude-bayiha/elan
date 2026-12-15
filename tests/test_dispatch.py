@@ -163,3 +163,15 @@ check(!queue.admit(tab("d"), ++id, "https://example.test/"));
 check(queue.pending.size===192);
 queue.releaseAll(); await step(0);
 """)
+
+    def test_only_real_dependencies_can_defer_offscreen_only_batch(self):
+        self.check("""
+let busy=true;
+a.busy=()=>busy;
+start(a,[1,2,3],[0,1,0]); await step(20);
+queue.dependencyDone(a);
+check(sent.join()==="2" && a.counts.avec_dependance===2 && !a.counts.prioritaires);
+busy=false;
+queue.dependencyDone(a); await step(0);
+check(sent.join()==="2,1,3" && a.counts.attente_max_ms===20);
+""")

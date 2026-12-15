@@ -113,7 +113,7 @@
       } else rank = inView(img) ? (img.fetchPriority === "high" ? 3 : 2) : 0;
       ranks.set(url, Math.max(ranks.get(url) || 0, rank));
     }
-    if (dispatch && [...ranks.values()].includes(0) && [...ranks.values()].includes(2)) {
+    if (dispatch && [...ranks.values()].includes(0)) {
       const controller = new AbortController();
       const release = () => {
         controller.abort();

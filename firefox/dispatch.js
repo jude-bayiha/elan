@@ -1,11 +1,11 @@
 "use strict";
 
 // Order Firefox's own GETs before they reach the network. A batch can
-// yield to a visible image only if Firefox already requested it too.
+// yield to a visible image or page dependency only after Firefox asks for it.
 // No request is replayed, edited or cancelled.
 class ImageDispatch {
   static counters() {
-    return {rafales: 0, examinees: 0, prioritaires: 0, differees: 0,
+    return {rafales: 0, examinees: 0, prioritaires: 0, differees: 0, avec_dependance: 0,
       expirees: 0, replis: 0, attente_max_ms: 0};
   }
 
@@ -75,7 +75,10 @@ class ImageDispatch {
       // Unknown geometry and explicit priority must never be demoted.
       const high = live.filter((item, i) => item.send && reply.ranks[i] === 2);
       const low = live.filter((item, i) => item.send && reply.ranks[i] === 0);
-      if (!high.length || !low.length) return this.release(batch);
+      if (!low.length) return this.release(batch);
+      batch.guarded = !high.length && !!tab.busy?.();
+      if (!high.length && !batch.guarded) return this.release(batch);
+      if (batch.guarded) counts.avec_dependance += low.length;
       counts.prioritaires += high.length;
       counts.differees += low.length;
       batch.ahead = new Set(high);
@@ -91,6 +94,11 @@ class ImageDispatch {
   deadline(batch, ms) {
     this.clear(batch.timer);
     batch.timer = this.delay(() => this.release(batch, true), Math.max(0, ms - (this.now() - batch.started)));
+  }
+
+  dependencyDone(tab) {
+    if (!tab?.size || tab.busy()) return;
+    for (const batch of this.groups) if (batch.tab === tab && batch.guarded) this.release(batch);
   }
 
   send(item, track = false) {
