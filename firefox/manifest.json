@@ -7,13 +7,14 @@
     "gecko": {"id": "navigation@elan.local", "strict_min_version": "128.0"}
   },
   "permissions": ["webRequest", "webRequestBlocking", "nativeMessaging", "http://*/*", "https://*/*"],
+  "optional_permissions": ["proxy"],
   "incognito": "not_allowed",
   "browser_action": {
     "default_title": "Élan · Mesures de navigation", "default_area": "navbar",
     "default_icon": "icon.svg", "default_popup": "popup.html"
   },
   "icons": {"48": "icon.svg", "96": "icon.svg"},
-  "background": {"scripts": ["policy.js", "decisions.js", "traffic.js", "scheduler.js", "background.js"]},
+  "background": {"scripts": ["policy.js", "decisions.js", "traffic.js", "scheduler.js", "dispatch.js", "background.js"]},
   "content_scripts": [{
     "matches": ["http://*/*","https://*/*"],
     "run_at": "document_start", "js": ["policy.js", "rendu.js", "views.js", "page.js"]

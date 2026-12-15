@@ -5,7 +5,7 @@ import threading
 import time
 
 
-CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall")
+CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "heavy")
 ARMS = ("plain", "control", "active")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
@@ -69,14 +69,22 @@ document.addEventListener("load", async event => {
 def configure(server, extension, png):
     _, case, arm = server.scenario.split("-")
     server.case, server.arm = case, arm
-    server.count = 1 if case == "single" else 20
+    server.count = 1 if case == "single" else 7 if case == "heavy" else 20
     server.hero = -1 if case == "empty" else 0 if case in ("single", "first") else server.count - 1
     server.image = png(160, 128)
+    server.background = png(1024, 512) if case == "heavy" else server.image
     server.fixture = page(case, server.count, server.hero)
     server.lock = threading.Lock()
     server.starts = []
     if case == "fast":
         server.shaper.rate = 12500000
+    if arm != "plain":
+        # Model the user granting the optional permission. Only the
+        # manifest in the disposable profile is changed for the active arm.
+        manifest = extension / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["permissions"].extend(data.pop("optional_permissions"))
+        manifest.write_text(json.dumps(data))
     if arm == "control":
         with (extension / "background.js").open("a") as js:
             js.write('\nchangeMode("control", []);\n')
@@ -104,7 +112,8 @@ def serve(handler):
             server.starts.append((index, round(1000 * (time.monotonic() - server.start)),
                                   "trial=dispatch" in handler.headers.get("Cookie", ""),
                                   "Range" in handler.headers))
-        mime, data = "image/png", server.image
+        mime = "image/png"
+        data = server.image if index == server.hero else server.background
         if server.case == "stall" and index == server.hero:
             time.sleep(1.8)
         elif server.case != "fast":
@@ -138,11 +147,11 @@ def verify(server, journal):
             assert time.monotonic() < deadline, "Missing extension startup"
             time.sleep(.04)
     server.reported.set()
-    assert server.done.wait(16), server.starts
+    assert server.done.wait(36 if server.case == "heavy" else 16), server.starts
     result = server.result
     assert not server.results and server.requests == 1, (server.results, server.requests)
     assert not result["hints"] and result["valid"] and result["decoded"] == server.count, result
-    assert server.sent == len(server.fixture) + len(server.image) * server.count
+    assert server.sent == len(server.fixture) + len(server.image) + len(server.background) * (server.count - 1)
     assert Counter(s[0] for s in server.starts) == Counter(range(server.count)), server.starts
     assert all(cookie and not ranged for _, _, cookie, ranged in server.starts), server.starts
     assert bool(result["selected_ms"]) == (server.hero >= 0), result

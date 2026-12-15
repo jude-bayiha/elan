@@ -1,0 +1,156 @@
+"use strict";
+
+// Order Firefox's own GETs before they reach the network. A batch can
+// yield to a visible image only if Firefox already requested it too.
+// No request is replayed, edited or cancelled.
+class ImageDispatch {
+  static counters() {
+    return {rafales: 0, examinees: 0, prioritaires: 0, differees: 0,
+      expirees: 0, replis: 0, attente_max_ms: 0};
+  }
+
+  constructor({layout, now = () => performance.now(), delay = (f, ms) => setTimeout(f, ms),
+               clear = id => clearTimeout(id)}) {
+    this.layout = layout;
+    this.now = now;
+    this.delay = delay;
+    this.clear = clear;
+    this.groups = new Set();
+    this.pending = new Map();
+  }
+
+  admit(tab, id, url) {
+    if (!tab || this.pending.has(id) || url.length > 2048 || /^https?:\/\/[^/?#]*@/i.test(url) ||
+        this.pending.size >= 192 ||
+        tab.size >= 64) return;
+    if (!tab.batch) {
+      const batch = {tab, items: [], started: this.now(), open: true};
+      this.groups.add(batch);
+      tab.batch = batch;
+      batch.timer = this.delay(() => this.collect(batch), 4);
+    }
+    const batch = tab.batch;
+    batch.last = this.now();
+    const item = {id, url, batch};
+    tab.size++;
+    batch.items.push(item);
+    this.pending.set(id, item);
+    return new Promise(resolve => { item.send = resolve; });
+  }
+
+  collect(batch) {
+    if (!batch.open) return;
+    // Browser IPC sometimes delivers the same gallery in several runs.
+    // Keep small groups cheap and allow at most one frame for a burst.
+    const now = this.now();
+    const quiet = Math.min(batch.started + 16, batch.last + 6) - now;
+    if (batch.items.length >= 3 && quiet > 0) {
+      batch.timer = this.delay(() => this.collect(batch), quiet);
+      return;
+    }
+    this.inspect(batch);
+  }
+
+  inspect(batch) {
+    const {tab, items} = batch;
+    tab.batch = null;
+    const live = items.filter(i => i.send);
+    if (live.length < 3) return this.release(batch);
+    const counts = tab.counts;
+    counts.rafales++;
+    counts.examinees += live.length;
+    const fail = () => {
+      if (!batch.open) return;
+      counts.replis += live.length;
+      this.release(batch);
+    };
+    batch.timer = this.delay(fail, 35);
+    const urls = live.map(i => i.url);
+    for (const item of live) item.url = null;
+    Promise.resolve().then(() => this.layout(tab, urls)).then(reply => {
+      if (!batch.open) return;
+      if (reply?.page !== tab.page || reply.hidden || reply.saveData ||
+          !Array.isArray(reply.ranks) || reply.ranks.length !== live.length ||
+          !reply.ranks.every(rank => rank === 0 || rank === 1 || rank === 2)) return fail();
+      // Unknown geometry and explicit priority must never be demoted.
+      const high = live.filter((item, i) => item.send && reply.ranks[i] === 2);
+      const low = live.filter((item, i) => item.send && reply.ranks[i] === 0);
+      if (!high.length || !low.length) return this.release(batch);
+      counts.prioritaires += high.length;
+      counts.differees += low.length;
+      batch.ahead = new Set(high);
+      batch.sentAt = this.now();
+      this.deadline(batch, 220);
+      for (const item of high) this.send(item, true);
+      for (let i = 0; i < live.length; i++) {
+        if (reply.ranks[i] !== 0) this.send(live[i]);
+      }
+    }).catch(fail);
+  }
+
+  deadline(batch, ms) {
+    this.clear(batch.timer);
+    batch.timer = this.delay(() => this.release(batch, true), Math.max(0, ms - (this.now() - batch.started)));
+  }
+
+  send(item, track = false) {
+    if (!item.send) return;
+    // An empty proxy chain preserves the browser's existing decision.
+    // Never return null (override), a server, credentials or a direct route.
+    item.send([]);
+    item.send = null;
+    item.url = null;
+    if (!track) this.remove(item);
+  }
+
+  remove(item) {
+    if (this.pending.delete(item.id)) item.batch.tab.size--;
+  }
+
+  // Do not leave a full round trip idle at the tail. Overlap the next
+  // request setup with the visible response, using only its declared
+  // length and time to headers. The initial target is a shared 4 Mbit/s.
+  headers(id, response) {
+    const item = this.pending.get(id);
+    if (!item?.batch.ahead?.has(item)) return;
+    const {batch} = item;
+    if (response.statusCode !== 200 || response.fromCache) return this.finish(id);
+    this.deadline(batch, 450);
+    const length = Number(response.responseHeaders?.find(h => h.name.toLowerCase() === "content-length")?.value);
+    if (!Number.isSafeInteger(length) || length <= 0 || batch.ahead.size !== 1) return;
+    const now = this.now();
+    const setup = now - batch.sentAt;
+    const ms = Math.max(0, length / 500 - setup);
+    if (ms >= 450 - (now - batch.started)) return;
+    this.clear(batch.timer);
+    batch.timer = this.delay(() => this.release(batch), ms);
+  }
+
+  finish(id) {
+    const item = this.pending.get(id);
+    if (!item) return;
+    const {batch} = item;
+    if (item.send) this.send(item);
+    else this.remove(item);
+    if (batch.ahead?.delete(item) && !batch.ahead.size) this.release(batch);
+  }
+
+  release(batch, expired = false) {
+    if (!this.groups.delete(batch)) return;
+    batch.open = false;
+    this.clear(batch.timer);
+    const {tab, ahead} = batch;
+    if (tab.batch === batch) tab.batch = null;
+    if (ahead) {
+      const ms = Math.round(this.now() - batch.started);
+      tab.counts.attente_max_ms = Math.max(tab.counts.attente_max_ms, ms);
+      if (expired) tab.counts.expirees += batch.items.filter(i => i.send).length;
+      for (const item of ahead) this.remove(item);
+    }
+    for (const item of batch.items) this.send(item);
+  }
+
+  releaseAll(tab = null) {
+    for (const batch of this.groups) if (!tab || tab === batch.tab) this.release(batch);
+  }
+}

@@ -21,6 +21,12 @@
     return;
   }
   const {previous, origins, page, early, changed} = start;
+  // No destination, hover or click data. The event is advisory only.
+  if (!start.measureOnly) globalThis.navigation?.addEventListener("navigate", event => {
+    if (!event.isTrusted || event.defaultPrevented || event.hashChange ||
+        event.downloadRequest != null || document.hidden) return;
+    browser.runtime.sendMessage({op: "navigating", page}).catch(() => {});
+  });
   // Read timing entries without clearing or resizing the site's buffer.
   const entries = [];
   const limit = 2048;
@@ -85,16 +91,38 @@
       const origins = msg.origins.slice(0, 2).filter(origin => !known.has(origin) && preconnect(origin, true));
       return Promise.resolve({origins, stamp: performance.timeOrigin + performance.now()});
     }
-    if (msg.op !== "layout") return;
+    const dispatch = msg.op === "dispatch";
+    if (!dispatch && msg.op !== "layout") return;
+    if (dispatch && (document.hidden || navigator.connection?.saveData || document.images.length > 320)) {
+      return Promise.resolve(null);
+    }
     const wanted = new Set(msg.urls);
     const ranks = new Map();
     const images = document.images;
-    for (let i = 0; i < Math.min(images.length, 160); i++) {
+    for (let i = 0; i < Math.min(images.length, dispatch ? 320 : 160); i++) {
       const img = images[i];
       const url = (img.currentSrc || img.src).split("#")[0];
       if (!wanted.has(url)) continue;
-      const rank = inView(img) ? (img.fetchPriority === "high" ? 3 : 2) : 0;
+      let rank;
+      if (dispatch) {
+        if (!img.currentSrc && (img.srcset || img.closest("picture"))) continue;
+        const r = img.getBoundingClientRect();
+        rank = img.fetchPriority === "high" ? 2 : !r.width || !r.height ? 1 :
+          r.top >= innerHeight * 1.25 ? 0 :
+          r.top < innerHeight && r.bottom > 0 && r.left < innerWidth && r.right > 0 ? 2 : 1;
+      } else rank = inView(img) ? (img.fetchPriority === "high" ? 3 : 2) : 0;
       ranks.set(url, Math.max(ranks.get(url) || 0, rank));
+    }
+    if (dispatch && [...ranks.values()].includes(0) && [...ranks.values()].includes(2)) {
+      const controller = new AbortController();
+      const release = () => {
+        controller.abort();
+        browser.runtime.sendMessage({op: "dispatch-release", page}).catch(() => {});
+      };
+      for (const event of ["scroll", "resize", "pagehide", "visibilitychange"]) {
+        addEventListener(event, release, {capture: true, passive: true, signal: controller.signal});
+      }
+      setTimeout(() => controller.abort(), 500);
     }
     return Promise.resolve({page, hidden: document.hidden, saveData: !!navigator.connection?.saveData,
       ranks: msg.urls.map(url => ranks.get(url) ?? 1)});

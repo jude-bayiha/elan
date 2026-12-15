@@ -7,6 +7,7 @@ let serial = 0, connected = false, enabled = true;
 let control = false, logging = true, saved = null;
 // A fresh background process never learns or predicts the next visit.
 let hints = false;
+let orderGranted = false;
 try { logging = localStorage.getItem("journal") !== "off"; } catch (_) {}
 const answers = new Map(), pending = new Map(), tabs = new Map();
 const starts = new Map();
@@ -25,6 +26,7 @@ const scheduler = new ImageScheduler({blocked, busyView() {
   return null;
 }, documentBusy() {
   const now = performance.now();
+  for (const tab of tabs.values()) if (tab.navigatingUntil > now) return true;
   for (const item of critical.values()) {
     if (item.html && !item.stats.hidden && now < item.until) return true;
   }
@@ -35,6 +37,37 @@ let starting = true;
 const http = ["https://*/*", "http://*/*"];
 const dependencies = {urls: http, types: ["stylesheet", "font", "script"]};
 const scope = {urls: http, types: ["image"]};
+const dispatch = new ImageDispatch({layout(tab, urls) {
+  return browser.tabs.sendMessage(tab.id, {op: "dispatch", page: tab.page, urls}, {frameId: 0});
+}});
+
+function orderOriginals(d) {
+  if (!enabled || !orderGranted || control || !connected || d.incognito || d.tabId < 0 ||
+      d.frameId !== 0 || d.method !== "GET" || !d.documentUrl || d.fromCache) return;
+  const tab = tabs.get(d.tabId);
+  if (!tab?.dispatch || tab.stats.saveData) return;
+  return dispatch.admit(tab.dispatch, d.requestId, d.url);
+}
+// webRequest responses for a whole burst can be batched by Firefox.
+// The earlier, per-channel callback lets an individual image proceed.
+// Install it only with explicit permission and never supply a proxy.
+function configureDispatch() {
+  dispatch.releaseAll();
+  const hook = browser.proxy?.onRequest;
+  if (!hook) return;
+  hook.removeListener(orderOriginals);
+  if (enabled && connected && !control && orderGranted) hook.addListener(orderOriginals, scope);
+}
+async function syncPermission() {
+  const granted = await browser.permissions.contains({permissions: ["proxy"]}).catch(() => false);
+  if (orderGranted !== granted) {
+    orderGranted = granted;
+    configureDispatch();
+  }
+}
+browser.permissions.onAdded.addListener(syncPermission);
+browser.permissions.onRemoved.addListener(syncPermission);
+syncPermission();
 
 function ask(message) {
   return new Promise(resolve => {
@@ -52,6 +85,7 @@ function ask(message) {
 host.onMessage.addListener(({id, value}) => answers.get(id)?.(value));
 host.onDisconnect.addListener(() => {
   connected = false;
+  configureDispatch();
   for (const finish of [...answers.values()]) finish(null);
   scheduler.cancel(null, "moteur");
 });
@@ -68,13 +102,14 @@ function record(event) {
 const ready = ask({op: "ping"}).then(ok => {
   starting = false;
   connected = ok === true;
+  configureDispatch();
   record({type: "demarrage"});
   for (const event of waiting.splice(0)) record(event);
 });
 
 function fresh(observed = false) {
   return {page: crypto.randomUUID().replaceAll("-", ""), exclusions: {}, logged: false, observed,
-    decisions: ElanChoices.create(),
+    decisions: ElanChoices.create(), ordonnancement: ImageDispatch.counters(),
     queued: 0, resumed: 0, renderWaits: 0, prioritized: 0, served: 0, critical: 0, hidden: false, saveData: false,
     icons: 0, examined: 0, eligible: 0, added: 0, secondary: {}, external: 0, connections: 0, reused: 0, slowdowns: 0,
     split: 0, extra: 0, bytes: 0, fallback: 0, preloads: 0, total: 0, load: 0, paint: 0};
@@ -106,6 +141,7 @@ function badge(tabId, label) {
 browser.browserAction.setBadgeBackgroundColor({color: "#006c66"});
 function leavePage(id) {
   const tab = tabs.get(id);
+  if (tab?.dispatch) dispatch.releaseAll(tab.dispatch);
   tab?.rulesReady?.(false);
   tab?.finishReport?.();
   tab?.traffic?.flush();
@@ -156,6 +192,9 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.layoutTimer = null;
   const previous = tab.stats;
   tab.stats = fresh(true);
+  tab.navigatingUntil = 0;
+  tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0,
+    counts: tab.stats.ordonnancement} : null;
   tab.documentRequest = d.requestId;
   tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif", record);
   tab.redirects = new Map();
@@ -429,6 +468,7 @@ browser.webRequest.onBeforeSendHeaders.addListener(d => {
 }, scope, ["requestHeaders"]);
 
 function forget(d, reason) {
+  dispatch.finish(d.requestId);
   if (d.type === "image") skip(pending.get(d.requestId)?.stats, reason);
   pending.delete(d.requestId);
 }
@@ -437,6 +477,7 @@ browser.webRequest.onErrorOccurred.addListener(d => forget(d, "reseau"), scope);
 browser.webRequest.onBeforeRedirect.addListener(d => forget(d, "redirection"), scope);
 
 function inspectResponse(d) {
+  dispatch.headers(d.requestId, d);
   const original = pending.get(d.requestId);
   pending.delete(d.requestId);
   const tab = tabs.get(d.tabId);
@@ -678,6 +719,7 @@ function changeMode(op, ids) {
   else if (op === "hints") hints = !hints;
   else control = !control;
   configureHints();
+  configureDispatch();
   scheduler.cancel(null, "pause");
   critical.clear();
   pending.clear();
@@ -697,12 +739,14 @@ function changeMode(op, ids) {
 }
 function snapshot(id) {
   const jobs = scheduler.forTab(id);
-  return {enabled, connected, control, hints, logging, saved, ...(tabs.get(id)?.stats || fresh()),
+  return {enabled, connected, control, hints, orderGranted, ordering: !!tabs.get(id)?.dispatch,
+    logging, saved, ...(tabs.get(id)?.stats || fresh()),
     traffic: tabs.get(id)?.traffic?.total,
     running: jobs.filter(j => j.slots).length, waiting: jobs.filter(j => !j.slots && j.queued).length};
 }
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (sender.url === browser.runtime.getURL("popup.html")) {
+    if (msg.op === "permission") return syncPermission().then(() => snapshot(msg.tab));
     if (msg.op === "toggle" || msg.op === "control" || msg.op === "hints") changeMode(msg.op, msg.ids);
     if (msg.op === "bilan") return ask({op: "bilan"});
     if (msg.op === "logging") {
@@ -727,6 +771,17 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   const tab = tabs.get(sender.tab.id);
   if (!tab?.stats.observed) return;
+  if (msg.op === "navigating" && !control && msg.page === tab.stats.page) {
+    // Hold only new supplemental ranges during the gap before the real
+    // document or SPA transition arrives. A cancelled navigation expires.
+    const now = performance.now();
+    if (now >= tab.navigatingUntil) tab.navigatingUntil = now + 200;
+    return;
+  }
+  if (msg.op === "dispatch-release" && msg.page === tab.stats.page && tab.dispatch) {
+    dispatch.releaseAll(tab.dispatch);
+    return;
+  }
   if (msg.op?.startsWith("view-")) return Promise.resolve(handleView(tab, msg));
   if (msg.op === "loaded" && !tab.stats.logged && tab.stats.page === msg.page) {
     const {paint, load, total, preloads, bytes, ttfb, unknown, rendu, controle_ms, modules, modules_anticipes} = msg;
