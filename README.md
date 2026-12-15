@@ -28,6 +28,12 @@ The installer adds per-user launchers and a native messaging host. The last comm
 
 The [first paint diagnostic](docs/firefox.md#how-much-can-faster-rendering-help) in `./elan --stats` estimates how much faster each visible page could paint if the time to its first byte stayed the same. Run it locally without sharing your logs.
 
+## Results on a shared connection
+
+In a [local HTTPS test](docs/benchmarks.md#measured-results-in-0111), Firefox loaded an article with 20 photos, CSS, JavaScript and JSON at a shared 4 Mbit/s. The page needed 24 requests in every mode. On HTTP/1.1 with eight connections and a 60 ms delay per response, the visible photo and a working button were ready in **562 ms with priority** and **2,375 ms with Firefox alone**. First paint stayed near 320 ms. The last photo finished 35 ms later with priority.
+
+These are medians of six trials per mode. Priority can cost time on a single image, a cache hit or an already well-ordered page. On the slow HTTP/2 article it added 476 ms to the last photo while the visible photo and button were ready about two seconds sooner. See the [raw synthetic measurements](mesures/priorite-011.json) for all scenarios.
+
 ## How it works
 
 On a page with twenty photos, only two may be visible. If Firefox asks for many at once, the optional [request scheduler](firefox/dispatch.js) can let the visible photos leave first. It briefly holds only images confirmed well below the viewport. A burst of offscreen images can also yield to a pending stylesheet, script, font or data request. The original requests keep their cookies, headers, URLs and response bodies. The scheduler never needs to fetch a second copy.
