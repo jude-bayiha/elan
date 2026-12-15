@@ -36,6 +36,7 @@ const waiting = [];
 let starting = true;
 const http = ["https://*/*", "http://*/*"];
 const dependencies = {urls: http, types: ["stylesheet", "font", "script"]};
+const dynamic = {urls: http, types: [...dependencies.types, "xmlhttprequest"]};
 // Firefox labels candidates it chose from picture/srcset as imageset.
 // Only the actual request goes through routing and eligibility checks.
 const scope = {urls: http, types: ["image", "imageset"]};
@@ -55,10 +56,15 @@ function orderOriginals(d) {
 // Install it only with explicit permission and never supply a proxy.
 function configureDispatch() {
   dispatch.releaseAll();
+  browser.webRequest.onResponseStarted.removeListener(responseStarted);
   const hook = browser.proxy?.onRequest;
   if (!hook) return;
   hook.removeListener(orderOriginals);
-  if (enabled && connected && !control && orderGranted) hook.addListener(orderOriginals, scope);
+  if (enabled && connected && !control && orderGranted) {
+    hook.addListener(orderOriginals, scope);
+    // Receive only the start notification, without response headers.
+    browser.webRequest.onResponseStarted.addListener(responseStarted, dynamic);
+  }
 }
 async function syncPermission() {
   const granted = await browser.permissions.contains({permissions: ["proxy"]}).catch(() => false);
@@ -361,8 +367,7 @@ browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
 
 // Include requests which straddle the initial report or start just
-// before a client-side transition. Keep only timing and a data flag.
-const dynamic = {urls: http, types: [...dependencies.types, "xmlhttprequest"]};
+// before a client-side transition. Keep timing and scheduling flags.
 browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = tabs.get(d.tabId);
   if (!enabled || !tab?.stats.observed || d.frameId !== 0 || d.incognito) return;
@@ -373,8 +378,19 @@ function pageBusy(tab) {
   // Never wait behind a long poll or steady background activity.
   if (tab.stats.logged && !tab.view && tab.navigatingUntil <= performance.now()) return false;
   const since = Date.now() - 400;
-  for (const transfer of tab.transfers.values()) if (transfer.get && transfer.start >= since) return true;
+  for (const transfer of tab.transfers.values()) {
+    if (transfer.get && !transfer.responding && transfer.start >= since) return true;
+  }
   return false;
+}
+function responseStarted(d) {
+  // The response is flowing. Let Firefox set up offscreen transfers
+  // while the body arrives, and keep tracking completion for SPA metrics.
+  const tab = tabs.get(d.tabId);
+  const transfer = tab?.transfers?.get(d.requestId);
+  if (!transfer?.get) return;
+  transfer.responding = true;
+  dispatch.dependencyDone(tab.dispatch);
 }
 function endTransfer(d) {
   const tab = tabs.get(d.tabId);
