@@ -108,9 +108,9 @@
       outcomes.fill(firstHidden !== Infinity ? "masquee" : "economie");
       return true;
     }
-    // Policy can arrive after a fast navigation has already completed.
-    // Starting a speculative transfer at that point can only add traffic.
-    if (document.readyState === "complete") {
+    // Skip cross-path preloads if the new page has already loaded.
+    // A repeat visit may still need a known late stylesheet after load.
+    if (changed && document.readyState === "complete") {
       outcomes.fill("page_chargee");
       return true;
     }
