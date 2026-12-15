@@ -82,6 +82,13 @@ class ImageDispatch {
       const high = live.filter((item, i) => item.send && reply.ranks[i] === 2);
       const low = live.filter((item, i) => item.send && reply.ranks[i] === 0);
       if (!low.length) return this.release(batch);
+      // A strip of small icons rarely warrants a full round trip of
+      // head start. Respect existing order if the visible set leads it.
+      // Screen size is only a hint, and no resource size is predicted.
+      batch.compact = reply.thumbnails === true && high.length > 1 && !tab.busy?.();
+      if (batch.compact && live.indexOf(high[high.length - 1]) < live.indexOf(low[0])) {
+        return this.release(batch);
+      }
       batch.guarded = !high.length && !!tab.busy?.();
       if (!high.length && !batch.guarded) return this.release(batch);
       if (batch.guarded) counts.avec_dependance += low.length;
@@ -89,7 +96,10 @@ class ImageDispatch {
       counts.differees += low.length;
       batch.ahead = new Set(high);
       batch.sentAt = this.now();
-      this.deadline(batch, 220);
+      if (batch.compact) {
+        this.clear(batch.timer);
+        batch.timer = this.delay(() => this.release(batch), 12);
+      } else this.deadline(batch, 220);
       for (const item of high) this.send(item, true);
       for (let i = 0; i < live.length; i++) {
         if (reply.ranks[i] !== 0) this.send(live[i]);
@@ -129,6 +139,7 @@ class ImageDispatch {
     if (!item?.batch.ahead?.has(item)) return;
     const {batch} = item;
     if (response.statusCode !== 200 || response.fromCache) return this.finish(id);
+    if (batch.compact) return;
     this.deadline(batch, 450);
     const length = Number(response.responseHeaders?.find(h => h.name.toLowerCase() === "content-length")?.value);
     if (!Number.isSafeInteger(length) || length <= 0 || batch.ahead.size !== 1) return;

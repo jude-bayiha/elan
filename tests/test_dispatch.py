@@ -150,6 +150,27 @@ queue.headers(5,{statusCode:302}); await step(0);
 check(sent.length===5 && a.counts.rafales===1);
 """)
 
+    def test_many_small_visible_images_keep_native_order_or_take_a_short_lead(self):
+        self.check("""
+start(a,[1,2,3,4]);
+layout = () => ({page:"a", thumbnails:true, ranks:[2,2,0,0]});
+await step(7);
+check(sent.join()==="1,2,3,4" && !a.counts.differees);
+start(a,[5,6,7,8]);
+layout = () => ({page:"a", thumbnails:true, ranks:[0,2,0,2]});
+await step(7);
+check(sent.join()==="1,2,3,4,6,8");
+queue.headers(8,{statusCode:200});
+await step(11);
+check(sent.join()==="1,2,3,4,6,8,5,7");
+check(a.counts.attente_max_ms===18 && a.counts.differees===2 && !a.counts.expirees);
+a.busy = () => true;
+start(a,[9,10,11]);
+layout = () => ({page:"a", thumbnails:true, ranks:[2,2,0]});
+await step(25);
+check(!sent.includes(11)); queue.finish(9); queue.finish(10); await step(0);
+""")
+
     def test_global_and_per_document_limits(self):
         self.check("""
 check(!queue.admit(a,0,"https://user:secret@invalid.test/x"));

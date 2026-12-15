@@ -98,6 +98,7 @@
     }
     const wanted = new Set(msg.urls);
     const ranks = new Map();
+    let thumbnails = true;
     const images = document.images;
     for (let i = 0; i < Math.min(images.length, dispatch ? 320 : 160); i++) {
       const img = images[i];
@@ -110,6 +111,7 @@
         rank = img.fetchPriority === "high" ? 2 : !r.width || !r.height ? 1 :
           r.top >= innerHeight * 1.25 ? 0 :
           r.top < innerHeight && r.bottom > 0 && r.left < innerWidth && r.right > 0 ? 2 : 1;
+        if (rank === 2 && (img.fetchPriority === "high" || r.width > 64 || r.height > 64)) thumbnails = false;
       } else rank = inView(img) ? (img.fetchPriority === "high" ? 3 : 2) : 0;
       ranks.set(url, Math.max(ranks.get(url) || 0, rank));
     }
@@ -124,7 +126,7 @@
       }
       setTimeout(() => controller.abort(), 500);
     }
-    return Promise.resolve({page, hidden: document.hidden, saveData: !!navigator.connection?.saveData,
+    return Promise.resolve({page, hidden: document.hidden, saveData: !!navigator.connection?.saveData, thumbnails,
       ranks: msg.urls.map(url => ranks.get(url) ?? 1)});
   });
   const requested = new Map();
