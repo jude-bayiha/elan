@@ -5,7 +5,7 @@ import time
 
 PATHS = ("cdn-pages", "cdn-pages-control", "cdn-pages-query", "cdn-pages-private",
          "cdn-pages-miss", "cdn-pages-change", "cdn-pages-repeat", "cdn-pages-delayed", "cdn-pages-unknown",
-         "cdn-pages-vary", "cdn-pages-fast")
+         "cdn-pages-vary", "cdn-pages-fast", "cdn-pages-settle", "cdn-pages-timeout")
 REDIRECTS = ("cdn-alias", "cdn-alias-private", "cdn-alias-chain", "cdn-alias-token",
              "cdn-alias-cookie", "cdn-alias-final")
 MODES = (*PATHS, *REDIRECTS, "cdn-detached")
@@ -142,7 +142,7 @@ def verify(mode, results, pages, cdn, *, benchmark=False):
     records = pages[-n:]
     for i, (result, page, assets) in enumerate(zip(results, records, cdn.assets)):
         expected = []
-        if mode in ("cdn-pages", "cdn-pages-miss", "cdn-pages-delayed") and i == 2:
+        if mode in ("cdn-pages", "cdn-pages-miss", "cdn-pages-delayed", "cdn-pages-settle") and i == 2:
             expected = ["script", "style"]
         if mode == "cdn-pages-repeat" and i == 1:
             expected = ["script", "style"]
@@ -175,6 +175,10 @@ def verify(mode, results, pages, cdn, *, benchmark=False):
                      "cdn-pages-query": "page_parametree"}.get(mode)
             if i == 2 and guard:
                 assert all(page["decisions"][k]["non_lancees"] == {guard: 1} for k in ("js", "css")), page["decisions"]
+            if mode == "cdn-pages-timeout":
+                for family in ("js", "css"):
+                    row = page["decisions"][family]
+                    assert row["exclusions"].get("en_cours") == 1 and not row["retenues"], row
             if mode == "cdn-pages-control":
                 assert not any(hints.values()) and not page["preconnexions"], hints
         if mode in REDIRECTS:

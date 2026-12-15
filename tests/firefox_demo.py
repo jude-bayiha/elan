@@ -490,6 +490,24 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                 if mode == "cdn-pages-unknown":
                     override = "onHeadersReceived.addListener(d => !d.url.endsWith('/section-3') && documentPolicy(d),"
                 background.write_text(source_text.replace(hook, override))
+            if mode in ("cdn-pages-settle", "cdn-pages-timeout"):
+                # Hold completion events until after the page's own report
+                # without delaying the actual network or altering its data.
+                background = extension / "background.js"
+                src = background.read_text()
+                hook = "browser.webRequest.onCompleted.addListener(finishCritical, renderScope);"
+                report = "ElanChoices.settle(tab, critical.values(), canLearn ? msg.visible : [], finishReport);"
+                assert src.count(hook) == src.count(report) == 1
+                src = src.replace(hook, """
+const held = [];
+browser.webRequest.onCompleted.addListener(d => {
+  if (d.url.endsWith("/app.abc01234.js") || d.url.endsWith("/theme.css")) held.push(d);
+  else finishCritical(d);
+}, renderScope);
+""")
+                delay = 60 if mode == "cdn-pages-settle" else 270
+                background.write_text(src.replace(report, report +
+                    f" for (const d of held.splice(0)) setTimeout(() => finishCritical(d), {delay});"))
             if mode == "cdn-render-blind":
                 # Simulate a hidden size in this profile's test copy.
                 script = extension / "page.js"
