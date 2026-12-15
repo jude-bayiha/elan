@@ -122,6 +122,31 @@ The same article uses eight HTTP/1.1 slots (`article8`, `articlefar8`) or a sing
 
 `peak_images` counts image responses in progress together on the server, including time waiting to send headers. It can include multiple streams of one HTTP/2 connection. The runner checks that all limits and both modes received the same files and byte counts within each scenario. `selected_start_ms` measures when the server received the target request relative to the document request. The user-facing times still start at the scripted click.
 
+[All 128 limit samples](../mesures/connexions-011.json) come from a separate run on the same Firefox 162.0 build as the main series. Each cell reads **Firefox alone → priority**. Timings are medians in milliseconds. The target is the visible photo, plus a working button on the article. The first three scenarios use HTTP/1.1. The final case uses a single HTTP/2 connection.
+
+| Scenario | Limit | Peak images | Request reached server | Target ready | Last image |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Eight large photos + target | 8 | 8 → 8 | 25,166 → 119.5 | 25,488 → 322 | 25,488 → 25,512 |
+| Eight large photos + target | 9 | 9 → 9 | 165 → 117.5 | 1,400 → 319 | 25,477.5 → 25,504 |
+| Eight large photos + target | 10 | 9 → 9 | 164.5 → 120 | 1,407 → 323 | 25,482.5 → 25,512 |
+| Eight large photos + target | 12 | 9 → 9 | 164.5 → 121.5 | 1,406.5 → 325 | 25,478 → 25,508 |
+| 20 similar photos | 8 | 8 → 8 | 986 → 125.5 | 1,896.5 → 328 | 2,645 → 2,684.5 |
+| 20 similar photos | 9 | 9 → 9 | 1,114.5 → 126.5 | 2,123 → 328 | 2,651 → 2,686.5 |
+| 20 similar photos | 10 | 10 → 10 | 1,200.5 → 127 | 2,337 → 329 | 2,646 → 2,687 |
+| 20 similar photos | 12 | 12 → 12 | 241 → 126.5 | 1,714.5 → 328 | 2,643.5 → 2,687 |
+| Article, 400 ms delay | 8 | 8 → 8 | 2,358.5 → 984 | 3,702 → 1,589.5 | 4,601.5 → 4,289 |
+| Article, 400 ms delay | 9 | 9 → 9 | 979 → 982 | 3,492 → 1,591 | 4,601 → 4,128 |
+| Article, 400 ms delay | 10 | 10 → 10 | 1,786 → 983.5 | 3,928.5 → 1,589 | 4,317 → 4,128.5 |
+| Article, 400 ms delay | 12 | 12 → 12 | 975 → 982 | 2,810.5 → 1,588 | 4,179.5 → 4,099 |
+| 20 similar photos, HTTP/2 | 8 | 20 → 20 | 131 → 127 | 2,653.5 → 330 | 2,654 → 2,692.5 |
+| 20 similar photos, HTTP/2 | 9 | 20 → 20 | 137 → 129.5 | 2,663 → 336.5 | 2,663 → 2,692 |
+| 20 similar photos, HTTP/2 | 10 | 20 → 20 | 132.5 → 135.5 | 2,657 → 341.5 | 2,658.5 → 2,701 |
+| 20 similar photos, HTTP/2 | 12 | 20 → 20 | 129.5 → 128 | 2,650 → 334 | 2,651 → 2,693 |
+
+**Interpreting the ceiling.** Without priority, a ninth slot let the small visible request start alongside eight large images. After that, adding more slots did little on this nine-image page. With 20 similar photos, increasing the limit from eight to ten actually added 440.5 ms to median visible completion. The result at twelve varied from 1,706 to 2,458 ms. All four settings allowed twenty simultaneous responses on the multiplexed fixture.
+
+**Trade-offs.** With priority, the median time to the article's joint target differed by just 3 ms across these settings. Its last image finished 190 ms earlier at twelve than at eight. The small sample includes two slower priority runs. At twelve slots the stress case took 1,053 ms for the target when the scheduler examined seven of nine images. At ten slots the article took 3,045 ms when the browser delivered two groups and the deferred images reached their deadlines. The data support trying priority before raising the ceiling. They do not establish a universal best limit.
+
 ## Execution inside the native helper
 
 Use a full checkout containing [the 0.10.0 baseline](https://github.com/jude-bayiha/elan/commit/1e96069f2bb61d366070ddf993698d500b68ef34). Run the [helper benchmark](../tests/mesure_execution.py) on an idle machine.
