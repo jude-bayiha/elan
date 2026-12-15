@@ -91,6 +91,9 @@ class ImageDispatch {
       }
       batch.guarded = !high.length && !!tab.busy?.();
       if (!high.length && !batch.guarded) return this.release(batch);
+      // Firefox may keep the visible request queued behind a script.
+      // Both the visible body and actual startup work need the link.
+      batch.mixed = high.length > 0 && !batch.compact && !!tab.working?.();
       if (batch.guarded) counts.avec_dependance += low.length;
       counts.prioritaires += high.length;
       counts.differees += low.length;
@@ -99,7 +102,7 @@ class ImageDispatch {
       if (batch.compact) {
         this.clear(batch.timer);
         batch.timer = this.delay(() => this.release(batch), 12);
-      } else this.deadline(batch, 220);
+      } else this.deadline(batch, batch.mixed ? 750 : 220);
       for (const item of high) this.send(item, true);
       for (let i = 0; i < live.length; i++) {
         if (reply.ranks[i] !== 0) this.send(live[i]);
@@ -113,8 +116,12 @@ class ImageDispatch {
   }
 
   dependencyDone(tab) {
-    if (!tab?.size || tab.busy()) return;
-    for (const batch of this.groups) if (batch.tab === tab && batch.guarded) this.release(batch);
+    if (!tab?.size) return;
+    for (const batch of this.groups) {
+      if (batch.tab !== tab) continue;
+      if (batch.guarded && !tab.busy()) this.release(batch);
+      else if (batch.mixed && !batch.ahead.size && !tab.working()) this.release(batch);
+    }
   }
 
   send(item, track = false) {
@@ -139,7 +146,7 @@ class ImageDispatch {
     if (!item?.batch.ahead?.has(item)) return;
     const {batch} = item;
     if (response.statusCode !== 200 || response.fromCache) return this.finish(id);
-    if (batch.compact) return;
+    if (batch.compact || batch.mixed) return;
     this.deadline(batch, 450);
     const length = Number(response.responseHeaders?.find(h => h.name.toLowerCase() === "content-length")?.value);
     if (!Number.isSafeInteger(length) || length <= 0 || batch.ahead.size !== 1) return;
@@ -157,7 +164,8 @@ class ImageDispatch {
     const {batch} = item;
     if (item.send) this.send(item);
     else this.remove(item);
-    if (batch.ahead?.delete(item) && !batch.ahead.size) this.release(batch);
+    if (batch.ahead?.delete(item) && !batch.ahead.size &&
+        (!batch.mixed || !batch.tab.working())) this.release(batch);
   }
 
   release(batch, expired = false) {

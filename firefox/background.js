@@ -207,6 +207,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const traffic = tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif",
     record, tab.stats.strategie);
   tab.dispatch = orderGranted && !control ? {id: d.tabId, page: tab.stats.page, size: 0, busy: () => pageBusy(tab),
+    working: () => pageBusy(tab, true),
     counts: tab.stats.ordonnancement, onBatch: counts => traffic.addBatch(counts)} : null;
   tab.redirects = new Map();
   tab.redirectOverflow = false;
@@ -237,7 +238,8 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   if (d.frameId !== 0 || !dynamic.types.includes(d.type)) return;
   // Keep transfers that straddle the first report or a router transition.
   const data = d.type === "xmlhttprequest";
-  if (tab.transfers.size < 256) tab.transfers.set(d.requestId, {start: d.timeStamp, data, get: d.method === "GET"});
+  if (tab.transfers.size < 256) tab.transfers.set(d.requestId,
+    {start: d.timeStamp, data, app: data || d.type === "script", get: d.method === "GET"});
   const {stats} = tab;
   if (data || control || stats.logged || critical.has(d.requestId)) return;
   stats.critical++;
@@ -372,12 +374,12 @@ browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
 
-function pageBusy(tab) {
+function pageBusy(tab, appBody = false) {
   // Never wait behind a long poll or steady background activity.
   if (tab.stats.logged && !tab.view && tab.navigatingUntil <= performance.now()) return false;
-  const since = Date.now() - 400;
+  const since = Date.now() - (appBody ? 850 : 400);
   for (const transfer of tab.transfers.values()) {
-    if (transfer.get && !transfer.responding && transfer.start >= since) return true;
+    if (transfer.get && transfer.start >= since && (appBody ? transfer.app : !transfer.responding)) return true;
   }
   return false;
 }

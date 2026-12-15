@@ -124,7 +124,7 @@
       for (const event of ["scroll", "resize", "pagehide", "visibilitychange"]) {
         addEventListener(event, release, {capture: true, passive: true, signal: controller.signal});
       }
-      setTimeout(() => controller.abort(), 500);
+      setTimeout(() => controller.abort(), 850);
     }
     return Promise.resolve({page, hidden: document.hidden, saveData: !!navigator.connection?.saveData, thumbnails,
       ranks: msg.urls.map(url => ranks.get(url) ?? 1)});

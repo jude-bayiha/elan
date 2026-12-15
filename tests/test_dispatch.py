@@ -185,6 +185,42 @@ check(queue.pending.size===192);
 queue.releaseAll(); await step(0);
 """)
 
+    def test_mixed_burst_waits_for_visible_and_application_work_in_either_order(self):
+        self.check("""
+let working = true;
+a.working = () => working;
+a.busy = () => false;
+start(a,[1,2,3],[0,2,0]);
+await step(200);
+queue.headers(2,{statusCode:200, responseHeaders:[{name:"Content-Length",value:"50"}]});
+queue.finish(2); await step(80);
+check(sent.join()==="2" && a.size===2);
+working = false;
+queue.dependencyDone(a); await step(0);
+check(sent.join()==="2,1,3" && a.counts.attente_max_ms===280);
+working = true;
+start(a,[4,5,6],[2,0,0]); await step(225);
+working = false;
+queue.dependencyDone(a); await step(25);
+check(sent.join()==="2,1,3,4");
+queue.finish(4); await step(0);
+check(sent.join()==="2,1,3,4,5,6" && a.counts.differees===4 && !a.counts.expirees);
+""")
+
+    def test_stalled_mixed_burst_has_one_deadline_and_allows_early_release(self):
+        self.check("""
+a.working = () => true;
+start(a,[1,2,3],[2,0,0]); await step(440);
+queue.headers(1,{statusCode:200});
+await step(309); check(sent.join()==="1");
+await step(1);
+check(sent.join()==="1,2,3" && a.counts.expirees===2 && a.counts.attente_max_ms===750);
+start(a,[4,5,6],[0,2,0]); await step(300);
+queue.finish(5); await step(20); check(sent.join()==="1,2,3,5");
+queue.releaseAll(a); await step(0);
+check(sent.join()==="1,2,3,5,4,6" && a.counts.expirees===2);
+""")
+
     def test_only_real_dependencies_can_defer_offscreen_only_batch(self):
         self.check("""
 let busy=true;
