@@ -5,6 +5,8 @@
 const host = browser.runtime.connectNative("io.elan.navigation");
 let serial = 0, connected = false, enabled = true;
 let control = false, logging = true, saved = null;
+// A fresh background process never learns or predicts the next visit.
+let hints = false;
 try { logging = localStorage.getItem("journal") !== "off"; } catch (_) {}
 const answers = new Map(), pending = new Map(), tabs = new Map();
 const starts = new Map();
@@ -160,7 +162,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.redirectOverflow = false;
   tab.early = [];
   tab.preparedAt = 0;
-  prepareOrigins(tab, previous, d);
+  if (hints) prepareOrigins(tab, previous, d);
   tab.transfers = new Map();
   tab.view = null;
   tab.sequence = 0;
@@ -170,7 +172,7 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.dependencies = [];
   // Discard addresses from interrupted or unfinished pages.
   clearTimeout(tab.expiry);
-  tab.expiry = setTimeout(() => forgetHints(tab), 600000);
+  if (hints) tab.expiry = setTimeout(() => forgetHints(tab), 600000);
   starts.get(d.tabId)?.(tab);
   badge(d.tabId, control ? "T" : "");
 }, {urls: http, types: ["main_frame"]});
@@ -189,7 +191,6 @@ function documentPolicy(d) {
     !/\b(private|no-store)\b/i.test(h["cache-control"] || "") && !/\*|\b(cookie|authorization)\b/i.test(h.vary || "");
   tab.rulesReady?.();
 }
-browser.webRequest.onHeadersReceived.addListener(documentPolicy, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);
 
 // Firefox can deliver document_start before the nonblocking network event.
 // Each navigation belongs to one document, even on reload.
@@ -199,6 +200,8 @@ function startPage(id, url, msg) {
     tab.stats.claimed = true;
     tab.stats.hidden = msg.hidden;
     tab.stats.saveData = msg.saveData;
+    if (!hints || control) return {page: tab.stats.page, measureOnly: control, previous: [], origins: [],
+      early: [], changed: false, preparedAt: 0, hints: false};
     const key = url.search || url.username || url.password ? "" : url.origin + url.pathname;
     // Firefox delivers nonblocking headers and document_start on
     // different queues. Wait only when a confirmed shared file could
@@ -241,7 +244,8 @@ function startPage(id, url, msg) {
     tab.early = [];
     tab.key = key;
     tab.site = url.origin;
-    return {page: tab.stats.page, measureOnly: control, previous, origins, early, changed, preparedAt: tab.preparedAt};
+    return {page: tab.stats.page, measureOnly: control, previous, origins, early, changed, preparedAt: tab.preparedAt,
+      hints: true};
   }
   const current = claim(tabs.get(id));
   if (current) return Promise.resolve(current);
@@ -279,7 +283,7 @@ function finishCritical(d) {
   }
   if (!item.html) {
     item.stats.critical--;
-    ElanChoices.finish(item, d, tabs.get(item.tabId));
+    if (item.as) ElanChoices.finish(item, d, tabs.get(item.tabId));
   }
   scheduler.wake();
 }
@@ -288,14 +292,26 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   if (!enabled || control || d.incognito || d.frameId !== 0 || !stats?.observed || stats.logged ||
       critical.has(d.requestId)) return;
   stats.critical++;
-  critical.set(d.requestId, ElanChoices.begin(d, stats, tab.redirects));
+  critical.set(d.requestId, hints ? ElanChoices.begin(d, stats, tab.redirects) : {stats, tabId: d.tabId});
 }, dependencies);
-browser.webRequest.onBeforeSendHeaders.addListener(d => {
+function dependencyHeaders(d) {
   ElanChoices.request(critical.get(d.requestId), d);
-}, dependencies, ["requestHeaders"]);
-browser.webRequest.onHeadersReceived.addListener(d => {
+}
+function dependencyResponse(d) {
   ElanChoices.response(critical.get(d.requestId), d, mapHeaders);
-}, dependencies, ["responseHeaders"]);
+}
+function configureHints() {
+  // In demand mode do not even copy script, style, font or document
+  // headers into the extension's process for prediction.
+  const {onBeforeSendHeaders, onHeadersReceived} = browser.webRequest;
+  onBeforeSendHeaders.removeListener(dependencyHeaders);
+  onHeadersReceived.removeListener(dependencyResponse);
+  onHeadersReceived.removeListener(documentPolicy);
+  if (!enabled || control || !hints) return;
+  onHeadersReceived.addListener(documentPolicy, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);
+  onBeforeSendHeaders.addListener(dependencyHeaders, dependencies, ["requestHeaders"]);
+  onHeadersReceived.addListener(dependencyResponse, dependencies, ["responseHeaders"]);
+}
 browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
@@ -443,7 +459,7 @@ function inspectResponse(d) {
   const total = Number(h["content-length"]);
   const external = original.external;
   const sharing = external && ElanPolicy.sharing(h);
-  if (!original.refresh && Number.isSafeInteger(total) && total > 0 && !stats.logged && tab.candidates.length < 64) {
+  if (hints && !original.refresh && Number.isSafeInteger(total) && total > 0 && !stats.logged && tab.candidates.length < 64) {
     tab.candidates.push({url: d.url, origin: original.origin, external, share: !sharing, explicit, total, as: "image"});
   }
   const reasons = ElanPolicy.segmentation(total, h);
@@ -659,7 +675,9 @@ function learn(tab, visible, truncated) {
 function changeMode(op, ids) {
   for (const tab of tabs.values()) tab.finishReport?.();
   if (op === "toggle") enabled = !enabled;
+  else if (op === "hints") hints = !hints;
   else control = !control;
+  configureHints();
   scheduler.cancel(null, "pause");
   critical.clear();
   pending.clear();
@@ -679,13 +697,13 @@ function changeMode(op, ids) {
 }
 function snapshot(id) {
   const jobs = scheduler.forTab(id);
-  return {enabled, connected, control, logging, saved, ...(tabs.get(id)?.stats || fresh()),
+  return {enabled, connected, control, hints, logging, saved, ...(tabs.get(id)?.stats || fresh()),
     traffic: tabs.get(id)?.traffic?.total,
     running: jobs.filter(j => j.slots).length, waiting: jobs.filter(j => !j.slots && j.queued).length};
 }
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (sender.url === browser.runtime.getURL("popup.html")) {
-    if (msg.op === "toggle" || msg.op === "control") changeMode(msg.op, msg.ids);
+    if (msg.op === "toggle" || msg.op === "control" || msg.op === "hints") changeMode(msg.op, msg.ids);
     if (msg.op === "bilan") return ask({op: "bilan"});
     if (msg.op === "logging") {
       for (const tab of tabs.values()) tab.finishReport?.();
@@ -720,8 +738,9 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     ElanChoices.sent(tab.stats, msg.outcomes);
     const trafic = tab.traffic.initial();
     Object.assign(tab.stats, {trafic, navigation: msg.navigation, wait: msg.wait});
-    const canLearn = !control && !msg.hidden && !msg.saveData;
-    ElanChoices.settle(tab, critical.values(), canLearn ? msg.visible : [], finishReport);
+    const canLearn = hints && !control && !msg.hidden && !msg.saveData;
+    if (hints) ElanChoices.settle(tab, critical.values(), canLearn ? msg.visible : [], finishReport);
+    else finishReport();
     return Promise.resolve(true);
 
     function finishReport() {

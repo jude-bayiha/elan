@@ -103,13 +103,14 @@ function showChoices() {
   const key = el("choice-family").value;
   const all = el("choice-scope").value === "all";
   const active = historyReport?.modes?.actif;
-  const measured = snapshot?.logged && snapshot.enabled && !snapshot.control;
+  const measured = snapshot?.logged && snapshot.enabled && !snapshot.control && snapshot.hints;
   const row = all ? active?.decisions?.[key] : measured && snapshot.decisions?.[key];
   el("choice-results").hidden = !row;
   el("choice-state").textContent = all ?
     (!active ? "Journal indisponible." : !row ? "En attente de nouvelles mesures." :
       active.pages + (active.pages === 1 ? " page en mode actif" : " pages en mode actif")) :
     (!snapshot?.enabled ? "Élan est en pause." : snapshot.control ? "Mode témoin · Aucun préchargement." :
+      !snapshot.hints ? "À la demande · Aucun préchargement par Élan. Recharge la page après un changement de mode." :
       !row ? "En attente du chargement de cette page." : "Décisions du dernier chargement");
   if (!row) return;
   const launched = all ? row.lancees : snapshot.rendu.familles[key].anticipes;
@@ -218,7 +219,7 @@ async function showTab(name) {
 
 async function render(op = "snapshot") {
   const [tab] = await browser.tabs.query({active: true, currentWindow: true});
-  const ids = ["toggle", "control"].includes(op) ? (await browser.tabs.query({})).map(t => t.id) : [];
+  const ids = ["toggle", "control", "hints"].includes(op) ? (await browser.tabs.query({})).map(t => t.id) : [];
   const s = await browser.runtime.sendMessage({op, tab: tab.id, ids});
   const changed = snapshot?.page !== s.page || snapshot?.logged !== s.logged;
   snapshot = s;
@@ -232,6 +233,8 @@ async function render(op = "snapshot") {
   el("logging").checked = s.logging;
   el("control").disabled = !s.enabled;
   el("control").checked = s.control;
+  el("opt-in").checked = s.hints;
+  el("opt-in").disabled = !s.enabled || s.control;
   el("saved").textContent = !s.enabled ? "Pause · aucune nouvelle mesure." :
     !s.connected ? "Écriture impossible · moteur indisponible." :
     !s.logging ? "Journal désactivé." : s.saved === false ? "Échec d’écriture du journal." :
@@ -240,7 +243,7 @@ async function render(op = "snapshot") {
   el("state").textContent = !s.enabled ? "En pause · Recharge la page après réactivation." :
     !s.connected ? "Moteur local indisponible. Le chargement normal reste disponible." :
     s.control ? "Témoin · Accélération coupée" :
-    s.load ? "Actif · Mesures du dernier chargement" : "Actif · En attente d’une page web";
+    (s.hints ? "Préchargement" : "À la demande") + (s.load ? " · Dernier chargement" : " · En attente");
   el("paint").textContent = time(s.paint);
   el("load").textContent = time(s.load);
   el("ttfb").textContent = time(s.ttfb);
@@ -260,6 +263,7 @@ function refresh(op) {
 }
 el("toggle").onclick = () => refresh("toggle");
 el("control").onchange = () => refresh("control");
+el("opt-in").onchange = () => refresh("hints");
 el("logging").onchange = () => refresh("logging");
 for (const id of Object.keys(views)) el(id).onclick = () => showTab(id);
 el("choice-family").onchange = el("choice-scope").onchange = showChoices;

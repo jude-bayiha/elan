@@ -38,6 +38,11 @@ input{margin:0;accent-color:var(--accent)}#saved{margin:6px 0;font-weight:550}
 .filters{display:flex;gap:8px;margin:12px 0 8px}
 .filters select{flex:1;min-width:0;border:1px solid var(--rule);color:inherit;background:transparent;border-radius:8px;padding:6px 8px;font:600 13px system-ui}
 #choice-state,#route-state,#network-state{font-size:12px;color:var(--muted);margin:6px 0}
+.opt-in{margin-top:9px;font-size:12px}
+#choice-view .filters{margin:7px 0}
+#choice-view .time{padding:7px 0}
+#choice-view dl{font-size:12px;line-height:1.35;margin:6px 0}
+#choice-view .reasons{max-height:108px}
 #choice-view .time,#route-view .time{padding:7px 0}
 #route-view dl{margin:5px 0;line-height:1.23}
 #route-view dl>div{padding:1px 0}

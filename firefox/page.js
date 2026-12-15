@@ -77,7 +77,7 @@
   if (!start.measureOnly) browser.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== browser.runtime.id || msg.page !== page) return;
     if (msg.op === "prepare") {
-      if (document.hidden || firstHidden !== Infinity || navigator.connection?.saveData) return;
+      if (!start.hints || document.hidden || firstHidden !== Infinity || navigator.connection?.saveData) return;
       const known = new Set();
       for (const node of document.querySelectorAll('link[rel~="preconnect"][href]')) {
         try { known.add(new URL(node.href).origin); } catch (_) {}
@@ -152,7 +152,7 @@
     }
     return true;
   }
-  if ((previous.length || origins.length) && !begin()) {
+  if (start.hints && (previous.length || origins.length) && !begin()) {
     const observer = new MutationObserver(() => { if (begin()) observer.disconnect(); });
     observer.observe(document, {subtree: true, childList: true});
     setTimeout(() => observer.disconnect(), 2000);
@@ -170,9 +170,9 @@
     disconnect();
     removeEventListener("pagehide", disconnect);
     const saveData = !!navigator.connection?.saveData;
-    const collect = !start.measureOnly && firstHidden === Infinity && !saveData;
+    const collect = start.hints && !start.measureOnly && firstHidden === Infinity && !saveData;
     const timings = new Map(), repeated = new Set();
-    for (const entry of resources) {
+    if (collect) for (const entry of resources) {
       if (timings.has(entry.name)) repeated.add(entry.name);
       timings.set(entry.name, entry);
     }
@@ -190,8 +190,8 @@
     }
     // A module may trigger its entire dependency graph. Skip the entry
     // module if any import is unaccounted for.
-    const uncertain = moduleSources.size !== 1 || truncated || assets.length > 320 || hasImportMap() ||
-      resources.some(e => !direct.has(e.name) && ElanRender.classify(e, hints) === "js");
+    const uncertain = collect && (moduleSources.size !== 1 || truncated || assets.length > 320 || hasImportMap() ||
+      resources.some(e => !direct.has(e.name) && ElanRender.classify(e, hints) === "js"));
     let visibleMs = 0, images = 0, dependencies = 0, limited = truncated || assets.length > 320;
     const lateAt = (nav?.responseStart || 0) + 80;
     function candidate(url, as, anonymous, reason = null, module = false) {
@@ -242,7 +242,7 @@
         if (node.loading === "lazy" || node.srcset || node.closest("picture")) continue;
         if (node.crossOrigin === "use-credentials") continue;
       }
-      candidate(url, as, node.crossOrigin === "anonymous", image ? null : excluded(node, script, url),
+      if (collect) candidate(url, as, node.crossOrigin === "anonymous", image ? null : excluded(node, script, url),
         script && moduleSources.has(url));
     }
     // Preloading alone cannot establish that a page used the font.

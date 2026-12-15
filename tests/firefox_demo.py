@@ -533,8 +533,8 @@ browser.webRequest.onCompleted.addListener(d => {
 }, renderScope);
 """)
                 delay = 60 if mode == "cdn-pages-settle" else 270
-                background.write_text(src.replace(report, report +
-                    f" for (const d of held.splice(0)) setTimeout(() => finishCritical(d), {delay});"))
+                background.write_text(src.replace(report, "{ " + report +
+                    f" for (const d of held.splice(0)) setTimeout(() => finishCritical(d), {delay}); }}"))
             if mode == "cdn-render-blind":
                 # Simulate a hidden size in this profile's test copy.
                 script = extension / "page.js"
@@ -658,6 +658,10 @@ const probe = setInterval(() => {
 },50);
 """)
             with (extension / "background.js").open("a") as f:
+                # Only experiments explicitly exercising the old hint policy
+                # opt into learning in their disposable copy.
+                if mode in ("report", *REPEAT, *navigation.MODES):
+                    f.write('\nchangeMode("hints", []);\n')
                 f.write("""
 const target = """ + json.dumps(url) + """;
 // Some Firefox versions add the cache condition after this event.
