@@ -153,7 +153,7 @@ class ImageDispatch {
     const item = this.pending.get(id);
     if (!item?.batch.ahead?.has(item)) return;
     const {batch} = item;
-    if (response.statusCode !== 200 || response.fromCache) return this.finish(id);
+    if (response.statusCode !== 200 || response.fromCache) return this.finish(id, true);
     if (batch.compact || batch.mixed) return;
     this.deadline(batch, 450);
     const length = Number(response.responseHeaders?.find(h => h.name.toLowerCase() === "content-length")?.value);
@@ -166,14 +166,14 @@ class ImageDispatch {
     batch.timer = this.delay(() => this.release(batch), ms);
   }
 
-  finish(id) {
+  finish(id, unavailable = false) {
     const item = this.pending.get(id);
     if (!item) return;
     const {batch} = item;
     if (item.send) this.send(item);
     else this.remove(item);
     if (batch.ahead?.delete(item) && !batch.ahead.size &&
-        (!batch.mixed || !batch.tab.working())) this.release(batch);
+        (unavailable || !batch.mixed || !batch.tab.working())) this.release(batch);
   }
 
   release(batch, expired = false) {

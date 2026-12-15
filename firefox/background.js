@@ -500,7 +500,7 @@ function inspectImageRequest(d) {
 }
 
 function finishImage(d) {
-  dispatch.finish(d.requestId);
+  dispatch.finish(d.requestId, !!(d.error || d.redirectUrl || d.fromCache));
   const reason = d.error ? "reseau" : d.redirectUrl ? "redirection" : d.fromCache ? "cache" : "statut";
   skip(pending.get(d.requestId)?.stats, reason);
   pending.delete(d.requestId);

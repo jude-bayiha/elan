@@ -207,6 +207,20 @@ queue.finish(4); await step(0);
 check(sent.join()==="2,1,3,4,5,6" && a.counts.differees===4 && !a.counts.expirees);
 """)
 
+    def test_unavailable_visible_responses_release_a_mixed_group(self):
+        self.check("""
+a.working = () => true;
+for (const response of [{statusCode:304}, {statusCode:200,fromCache:true}, {statusCode:302}, null]) {
+  const base=sent.length;
+  start(a, [1,2,3], [0,0,2]); await step(9);
+  if (response) queue.headers(3,response);
+  else queue.finish(3,true);
+  await step(0);
+  check(sent.slice(base).join()==="3,1,2" && !a.size);
+}
+check(a.counts.expirees===0 && a.counts.attente_max_ms===9);
+""")
+
     def test_stalled_mixed_burst_has_one_deadline_and_allows_early_release(self):
         self.check("""
 a.working = () => true;
