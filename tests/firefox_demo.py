@@ -508,7 +508,8 @@ const waitView = setInterval(async () => {
   const fields = ["route-state","route-js","route-fetch","start-modules","route-stable"].map(id => el(id).textContent);
   const pageOK = !el("route-results").hidden && !el("start-results").hidden &&
     el("route-js").textContent === "1 · 1" && el("route-fetch").textContent === "0 · 1" &&
-    el("start-modules").textContent === "1 · 1" && el("route-stable").textContent !== "—";
+    el("start-modules").textContent === "1 · 1" && el("route-stable").textContent !== "—" &&
+    el("route-before").textContent !== "—";
   el("route-scope").value = "actif";
   el("route-scope").dispatchEvent(new Event("change"));
   height = Math.max(height, document.body.getBoundingClientRect().height);
@@ -535,6 +536,18 @@ const waitReport = setInterval(async () => {
     table.rows.length === 6 && table.rows[0].cells[1].textContent === "12" &&
     table.rows[3].cells[1].textContent !== "0" && el("dom-time").textContent !== "— / —" &&
     table.getBoundingClientRect().width <= document.querySelector("main").clientWidth;
+  await showTab("network");
+  const networkHeight = document.body.getBoundingClientRect().height;
+  const currentNetwork = !el("network-results").hidden && el("network-rows").rows.length === 8 &&
+    el("network-rows").rows[1].cells[1].textContent === "12" && el("before-request").textContent !== "—" &&
+    el("response-wait").textContent !== "—" && el("network-misses").textContent === "0 o";
+  el("network-scope").value = "actif";
+  el("network-scope").dispatchEvent(new Event("change"));
+  const activeNetwork = el("network-rows").rows[1].cells[3].textContent === "12" &&
+    el("network-common").textContent === "0 / 0" && el("response-wait").textContent !== "—";
+  el("network-scope").value = "temoin";
+  el("network-scope").dispatchEvent(new Event("change"));
+  const networkOK = currentNetwork && activeNetwork && el("network-results").hidden;
   el("choice-family").value = "css";
   await showTab("choices");
   const choiceHeight = document.body.getBoundingClientRect().height;
@@ -558,7 +571,7 @@ const waitReport = setInterval(async () => {
     active: el("active-time").textContent, control: el("control-time").textContent,
     attempts: el("attempts").textContent, unused: el("unused").textContent,
     coverage: el("coverage").textContent, budget: el("budget").textContent, height, renderHeight,
-    renderOK, choicesOK, choiceHeight, back: !el("current").hidden && el("render-view").hidden &&
+    renderOK, choicesOK, choiceHeight, networkOK, networkHeight, back: !el("current").hidden && el("render-view").hidden &&
       el("history").hidden && el("choice-view").hidden
   })});
 }, 50);
@@ -666,8 +679,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert summary["attempts"] == "1 / 1" and summary["unused"] != "—", summary
                 assert "768 Kio" in summary["budget"], summary
                 assert summary["coverage"] == "1 / 1", summary
-                assert summary["renderOK"] and summary["choicesOK"] and summary["back"], summary
-                assert max(summary["height"], summary["renderHeight"], summary["choiceHeight"]) <= 600, summary
+                assert summary["renderOK"] and summary["choicesOK"] and summary["networkOK"] and summary["back"], summary
+                assert max(summary[k] for k in ("height", "renderHeight", "choiceHeight", "networkHeight")) <= 600, summary
             # Native writes are asynchronous and independent of the page probe.
             if mode not in ("direct", "direct-fast", "no-host", "blocked", "paused", "nolog", "early-pause", "mid-pause"):
                 for _ in range(80):

@@ -9,6 +9,7 @@
 <nav aria-label="Mesures">
 <button id="page" type="button" aria-pressed="true">Page</button>
 <button id="render" type="button" aria-pressed="false">Rendu</button>
+<button id="network" type="button" aria-pressed="false">Réseau</button>
 <button id="routes" type="button" aria-pressed="false">Vues</button>
 <button id="choices" type="button" aria-pressed="false">Décisions</button>
 <button id="report" type="button" aria-pressed="false" title="Bilan local">Bilan</button>
@@ -53,6 +54,33 @@
 <p class="definition">Avant le premier affichage, les durées de plusieurs familles peuvent se chevaucher.</p>
 </div>
 </section>
+<section id="network-view" hidden>
+<div class="filters">
+<select id="network-scope" aria-label="Source des mesures réseau">
+<option value="current">Cet onglet · en direct</option>
+<option value="actif">Journal local · Élan actif</option>
+<option value="temoin">Journal local · Mode témoin</option>
+</select>
+<p id="network-state" role="status"></p>
+</div>
+<div id="network-results" hidden>
+<div class="time">
+<div title="Temps de navigation avant l’envoi de la requête du document, redirections comprises."><span>Avant l’envoi</span><b id="before-request">—</b></div>
+<div title="Temps entre l’envoi de la requête et la réception du premier octet du document."><span>Attente de la réponse</span><b id="response-wait">—</b></div>
+</div>
+<table aria-label="Requêtes HTTP et HTTPS par phase">
+<thead><tr><th scope="col">Départs HTTP(S)</th><th scope="col">Au bilan</th>
+<th scope="col">Après</th><th scope="col">Total</th></tr></thead>
+<tbody id="network-rows"></tbody>
+</table>
+<dl>
+<div><dt title="Préconnexions demandées avant le premier octet HTML puis origines retrouvées lors du chargement.">Avant HTML · origines revues</dt><dd id="network-connect">—</dd></div>
+<div><dt>Fichiers communs retrouvés</dt><dd id="network-common">—</dd></div>
+<div><dt title="Volume estimé d’après les observations précédentes. Ce chiffre ne mesure pas les octets réellement consommés.">Sans correspondance · estimé</dt><dd id="network-misses">—</dd></div>
+</dl>
+<p class="definition" title="Hors document principal. Un fichier peut provoquer plusieurs départs de requêtes.">Cache et redirections inclus · hors document</p>
+</div>
+</section>
 <section id="route-view" hidden>
 <div class="filters">
 <select id="route-scope" aria-label="Source des mesures de navigation">
@@ -71,6 +99,7 @@
 <div><dt>Contrôle visible dans la vue</dt><dd id="route-control">—</dd></div>
 <div><dt>Scripts · dont modules</dt><dd id="route-js">—</dd></div>
 <div><dt>Styles · appels de données</dt><dd id="route-fetch">—</dd></div>
+<div><dt title="Appels de données terminés dans les 500 ms avant le changement de vue, puis ceux terminés pendant la vue après avoir commencé dans les 750 ms précédentes.">Déjà terminés · en cours au début</dt><dd id="route-before">—</dd></div>
 <div><dt title="Durées des requêtes, en regroupant celles qui se chevauchent dans chaque famille.">Réseau · scripts / données</dt><dd id="route-network">—</dd></div>
 <div><dt>Volume visible</dt><dd id="route-bytes">—</dd></div>
 <div><dt>Découpages différés</dt><dd id="route-waits">—</dd></div>

@@ -476,7 +476,9 @@ def _diagnostic_summary(rows, activity):
     foreground = [r for r in rows if not r["onglet_masque"]]
     return {"initial": traffic(rows),
             **{phase: traffic([r for r in activity if r["phase"] == phase]) for phase in ("suite", "interrompue")},
-            "navigation": {k: _periods((r[k] for r in nav), include_zero=True) for k in NAV_TIMES},
+            "navigation": {**{k: _periods((r[k] for r in nav), include_zero=True) for k in NAV_TIMES},
+                           "attente_ms": _periods((p["attente_ms"] for p in rows if p["navigation"]["mesuree"]),
+                                                   include_zero=True)},
             "redirections": sum(r["redirections"] for r in nav),
             "anticipation": {k: sum(p["anticipation"][k] for p in rows) for k in sorted(PREDICTION)},
             "premier_plan": {"pages": len(foreground),

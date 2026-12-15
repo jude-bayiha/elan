@@ -44,8 +44,47 @@ function showRender(s) {
   lastRender = s.page;
 }
 
-const views = {page: "current", render: "render-view", routes: "route-view", choices: "choice-view", report: "history"};
+const views = {page: "current", render: "render-view", network: "network-view", routes: "route-view",
+  choices: "choice-view", report: "history"};
 let snapshot = null, historyReport = null;
+function showNetwork() {
+  if (el("network-view").hidden) return;
+  const scope = el("network-scope").value, current = scope === "current";
+  const mode = historyReport?.modes?.[scope];
+  const data = current ? snapshot : mode?.diagnostic;
+  const ready = current ? data?.enabled && data.observed && data.traffic : data && (mode.pages ||
+    Object.values(data.suite).some(Boolean));
+  el("network-results").hidden = !ready;
+  el("network-state").textContent = current ?
+    (!data?.enabled ? "En pause" : !ready ? "En attente" : data.logged ? "Temps mesurés" : "En cours") :
+    (!mode ? "Indisponible" : !ready ? "Aucune mesure" :
+      "Médianes · " + mode.pages + (mode.pages === 1 ? " page" : " pages"));
+  if (!ready) return;
+  const initial = current ? data.trafic || data.traffic : data.initial;
+  const duration = n => n === 0 ? "0 ms" : time(n);
+  const measured = current ? data.navigation?.mesuree : data.navigation.avant_requete_ms.n;
+  el("before-request").textContent = !measured ? "—" : duration(current ?
+    data.navigation.avant_requete_ms : data.navigation.avant_requete_ms.mediane_ms);
+  el("response-wait").textContent = !measured ? "—" : duration(current ? data.wait : data.navigation.attente_ms.mediane_ms);
+  const labels = {...familyNames, medias: "Médias", cadres: "Cadres"};
+  const rows = [];
+  for (const [key, n] of Object.entries(initial)) {
+    const more = current ? data.traffic[key] - n : data.suite[key];
+    const row = document.createElement("tr");
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = labels[key];
+    row.append(label);
+    for (const value of [n, more, n + more]) row.insertCell().textContent = value;
+    rows.push(row);
+  }
+  el("network-rows").replaceChildren(...rows);
+  const h = data.anticipation;
+  const active = current ? !data.control && h : scope === "actif";
+  el("network-connect").textContent = active ? h.avant_html + " · " + h.origines_retrouvees : "—";
+  el("network-common").textContent = active ? h.communs_retrouves + " / " + h.communs : "—";
+  el("network-misses").textContent = active ? volume(h.octets_sans_correspondance) : "—";
+}
 function reasons(id, entries, labels) {
   const rows = [];
   for (const [key, count] of Object.entries(entries).sort((a, b) => b[1] - a[1])) {
@@ -109,15 +148,20 @@ function showRoutes() {
       !start.logged ? "En attente du chargement de la page." :
       !route ? "Aucun changement de vue observé dans cet onglet." :
       "Vue " + start.viewCount + " · " + status[route.issue] + (route.tronque ? " · Relevé partiel" : "")) :
-    (!start ? "Journal indisponible." : !hasView ? "Aucune vue enregistrée dans ce mode avec la 0.9." :
+    (!start ? "Journal indisponible." : !hasView ? "Aucune vue enregistrée dans ce mode." :
       "Durées médianes · " + route.stable_ms.n + " vues stables sur " + route.nombre +
       (route.tronque ? " · Relevés partiels" : ""));
   if (!hasView) return;
+  if (route.tronque) el("route-state").title = "Relevés partiels · DOM " + (route.tronque_dom ?? "—") +
+    " · réseau " + (route.tronque_reseau ?? "—");
+  else el("route-state").removeAttribute("title");
   el("route-paint").textContent = metric(route.premier_ms);
   el("route-stable").textContent = metric(route.stable_ms);
   el("route-control").textContent = metric(route.controle_ms);
   el("route-js").textContent = route.js + " · " + route.modules;
   el("route-fetch").textContent = route.css + " · " + route.donnees;
+  el("route-before").textContent = route.donnees_recentes == null || (!current && historyReport?.schema < 8) ?
+    "—" : route.donnees_recentes + " · " + route.donnees_chevauchees;
   el("route-network").textContent = metric(route.actif_js_ms) + " / " + metric(route.actif_donnees_ms);
   el("route-bytes").textContent = volume(route.octets_visibles);
   el("route-waits").textContent = route.attentes_images;
@@ -128,8 +172,8 @@ async function showTab(name) {
     el(id).setAttribute("aria-pressed", String(name === id));
     el(view).hidden = name !== id;
   }
-  if (name === "choices" || name === "routes") {
-    const update = name === "choices" ? showChoices : showRoutes;
+  if (name === "choices" || name === "routes" || name === "network") {
+    const update = name === "choices" ? showChoices : name === "network" ? showNetwork : showRoutes;
     update();
     historyReport = await browser.runtime.sendMessage({op: "bilan"}).catch(() => null);
     update();
@@ -178,6 +222,7 @@ async function render(op = "snapshot") {
   const s = await browser.runtime.sendMessage({op, tab: tab.id, ids});
   const changed = snapshot?.page !== s.page || snapshot?.logged !== s.logged;
   snapshot = s;
+  if (el("network-scope").value === "current") showNetwork();
   if (el("route-scope").value === "current") showRoutes();
   if (changed && el("choice-scope").value === "current") showChoices();
   showRender(s);
@@ -219,5 +264,6 @@ el("logging").onchange = () => refresh("logging");
 for (const id of Object.keys(views)) el(id).onclick = () => showTab(id);
 el("choice-family").onchange = el("choice-scope").onchange = showChoices;
 el("route-scope").onchange = showRoutes;
+el("network-scope").onchange = showNetwork;
 refresh();
 setInterval(() => refresh(), 1000);
