@@ -22,6 +22,49 @@ python3 -m tests.firefox_demo --https --zip shared-control shared shared shared-
 
 The `--zip` harness installs an instrumented copy through Marionette on a temporary loopback address. It avoids the dedicated launcher's debugging preferences and HTTP/1.1 connection increase. The ZIP for everyday use contains no test instrumentation.
 
+## Three-page navigation
+
+Version 0.10 tests whether the same late stylesheet and script can be discovered sooner on a new path. The [fixture](../tests/navigation.py) uses two loopback HTTPS origins. It transfers response bodies at a combined 500,000 bytes/s (4 Mbit/s). It delays HTML by 120 ms, the script that discovers dependencies by 550 ms, and each external response by 65 ms. The dependencies are a 16 KiB stylesheet and a 96 KiB versioned script. Both allow anonymous public reuse and have a zero freshness lifetime. A gallery of 350 hidden image elements with no sources precedes the dependencies.
+
+Run the [timing series](../tests/mesure_navigation.py) on an idle machine. Each of the six pairs alternates which mode runs first. Each run uses a clean profile and visits three different paths in the same tab. The first two visits establish whether files recur. The third tests reuse. The two modes use the same extension. Control mode disables hints and image acceleration. The timing series keeps valid loads even if predictions fail to launch.
+
+```bash
+python3 -m tests.mesure_navigation
+```
+
+The harness checks script order, the final computed color, request counts and per-origin body sizes. Body counts exclude headers, TLS and harness traffic. Session load time sums the three navigation load times, excluding pauses between pages. A blank test page prepares the extension before each session. It stays out of measurements.
+
+The [raw measurements](../mesures/navigation-010.json) come from Mozilla Firefox 162.0 on Linux. Values are medians in milliseconds. The final column gives the relative change in the median with Élan enabled.
+
+| Metric | Control | Active | Change |
+| --- | ---: | ---: | ---: |
+| Third page, first byte | 127 | 125 | -1.6% |
+| Third page, first contentful paint | 1,120 | 793.5 | -29.2% |
+| Third page, load event | 1,101 | 784.5 | -28.7% |
+| Sum of three loads | 3,288 | 2,981.5 | -9.3% |
+
+First contentful paint improved in all six pairs. Paired savings ranged from 278 to 363 ms. Each third page transferred 5,206 bytes from the document origin and 114,688 bytes over two requests to the external origin. Each full session transferred 359,744 bytes. On every active third page, Élan inserted a connection hint before the first HTML byte and both predicted files matched. The first-byte difference was small and changed sign between pairs.
+
+The separate miss case omits both dependencies on the third page. The server still sent 114,688 bytes (112 KiB) over two unused requests. The fourth page received no preloads. This test demonstrates the cost of one miss. It cannot estimate the frequency of misses during everyday browsing.
+
+A preliminary invocation stopped after one complete pair. Its third-page FCP was 1,112 ms in control mode and 920 ms in active mode. Load times were 1,111 and 913 ms. The process exited before producing session totals. The table uses the complete six-pair run.
+
+The fixture deliberately hides necessary resources until late in parsing. A page that declares its files early, serves them from a fresh cache or uses different assets on every route can see little benefit. Browser load can precede the next paint. Preparing an external connection while waiting for the document does not change the time the document server spends producing HTML. The experiment combines preconnection and preload. It cannot isolate how much either contributed.
+
+Run the integration scenarios separately. They require the expected hints and check both the browser and the server. The delayed event tests change the test extension's event delivery in a disposable profile. The timing series uses the normal event handlers.
+
+```bash
+python3 -m tests.firefox_demo --https --zip cdn-pages cdn-pages-control cdn-pages-miss cdn-pages-repeat cdn-pages-change
+python3 -m tests.firefox_demo --https --zip cdn-pages-private cdn-pages-query cdn-pages-vary cdn-pages-unknown cdn-pages-fast
+python3 -m tests.firefox_demo --https --zip cdn-pages-delayed cdn-pages-settle cdn-pages-timeout
+python3 -m tests.firefox_demo --https --zip cdn-alias cdn-alias-chain cdn-alias-private cdn-alias-cookie cdn-alias-token cdn-alias-final
+python3 -m tests.firefox_demo --https --zip cdn-detached cdn-render-burst cdn-render-rapid
+```
+
+`cdn-pages-delayed` delays document policy by 250 ms. `cdn-pages-fast` finishes loading before the policy arrives. `cdn-pages-settle` and `cdn-pages-timeout` deliver completion events 60 and 270 ms after the report. Only the first can confirm pending files. The redirect cases allow a single eligible public alias and reject longer chains or sensitive endpoints. `cdn-detached` removes the script element after execution and checks that Firefox receives only an origin hint on the next visit.
+
+`cdn-render-burst` inserts 350 hidden nodes, finishes one Fetch call immediately before a route change and keeps a second call active across it. Both visits must record the two timing windows separately, count the view's own data calls once, and report neither DOM nor network truncation.
+
 ## React and Svelte
 
 These optional [test apps](../tests/frameworks/) require the HTTPS tools above and the font described under [rendering](#rendering). Initial setup uses Node.js, npm and the package registry. Dependencies and generated files stay in a temporary directory outside the extension.
