@@ -10,7 +10,7 @@ After `./installer.py`, optionally run `./installer.py --profil-principal` for y
 2. Choose **Load Temporary Add-on…** and select **Elan-Firefox.zip** without extracting it. The extension can observe and modify HTTP and HTTPS resource loading. It is disabled in private browsing. Use public test pages without sensitive data.
 3. Reload a page and open **Élan**. **Actif** means the local engine responded. The assembly count shows whether an image used parallel data.
 
-To update a prepared ZIP, run `./installer.py` and then `./installer.py --actualiser-module`. Remove the old temporary extension on the debugging page, load the ZIP again and check for **0.9.0**. Replacing the ZIP on disk leaves the loaded copy unchanged.
+To update a prepared ZIP, run `./installer.py` and then `./installer.py --actualiser-module`. Remove the old temporary extension on the debugging page, load the ZIP again and check for **0.10.0**. Replacing the ZIP on disk leaves the loaded copy unchanged.
 
 Repeat [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) after restarting stable Firefox because this prototype is unsigned. The usual profile opens no external debugging endpoint.
 
@@ -37,6 +37,10 @@ Select the green double-chevron icon in the toolbar or extensions menu. The pane
 
 Two scripts active from 100–400 and 300–700 ms with FCP at 600 ms contribute 500 ms together. Other families may overlap the same interval. Hover over a row for visible bytes and missing sizes.
 
+**Réseau** (network) displays HTTP(S) request starts seen by Firefox in this tab, including subframes. Select the current tab or an aggregate from the active or control logs. **Au bilan** covers requests up to the initial report, **Après** covers later activity. **Total** combines the two. The main document has its own timings. A redirect can count as multiple starts and a cache lookup can have a start without any bytes on the wire. **Rendu** uses completed resource timing entries, so totals can differ.
+
+**Avant l’envoi** includes the time from navigation start to sending the final document request. **Attente de la réponse** ends when the first byte arrives. The log shows medians of each duration separately. Adding two medians rarely reproduces the median total. **Sans correspondance** estimates the size of predicted files without a matching eligible page element at reporting time. Firefox may use a cached response or the page may use the file later.
+
 **Décisions** (decisions) explains selection for JavaScript, CSS and fonts. Choose **Cette page** for this tab, even with logging disabled, or **Journal local** for recorded active pages. Control mode measures rendering without selecting files.
 
 - On the first visit, inspect retained files. Early discoveries have little room for improvement. Private responses and requests carrying cookies are excluded.
@@ -55,13 +59,15 @@ Load the app, wait for the initial report, then open another section without rel
 - **Réseau** merges overlapping intervals within each resource family. Scripts and data may overlap each other. Élan observes requests without replaying API calls.
 - **Découpages différés** counts images whose additional requests were deferred, including in other tabs. A transition gets priority for 100 ms, extended for pending transfers up to 900 ms from the change. This priority ends at most 450 ms after the image becomes ready. Original transfers continue.
 
-Observation starts after the initial report scheduled 120 ms after load. Élan tracks path, query and `#/` or `#!/` changes using [navigation entry events](https://developer.mozilla.org/en-US/docs/Web/API/Navigation/currententrychange_event) where available, history events and [tab updates](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated). Simple anchors and unchanged URLs do not trigger views. Requests started before notification may be missed. No site functions are patched. The [React and Svelte examples](benchmarks.md#react-and-svelte) cover hydration and client-side mounting.
+Observation starts after the initial report scheduled 120 ms after load. Élan tracks path, query and `#/` or `#!/` changes using [navigation entry events](https://developer.mozilla.org/en-US/docs/Web/API/Navigation/currententrychange_event) where available, history events and [tab updates](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated). Simple anchors and unchanged URLs do not trigger views. No site functions are patched. The [React and Svelte examples](benchmarks.md#react-and-svelte) cover hydration and client-side mounting.
+
+**Déjà terminés** counts up to 128 recent Fetch/XHR completions during the 500 ms preceding a transition. **En cours au début** counts data requests started up to 750 ms earlier that finish during the view. These are separate signals. A poll or background refresh can coincide with a transition. Earlier requests, requests still in progress when the view ends and resources Firefox hides can go undetected.
 
 ## Local logs
 
 Logging starts by default. Reload existing tabs to include them. Clear **Journal local** to stop recording while keeping acceleration active. The preference lasts as long as Firefox retains extension storage. **Bilan** summarizes local records across profiles using the same engine. Each mode lists its sample size.
 
-For comparisons, visit each path twice in the same tab per mode. Alternate mode order across several pairs. Switching modes clears predictions. **Mode témoin** records timings without adding ranges, preloads or preconnections. The summary groups visits without identifying sites, so use comparable workloads.
+For comparisons, visit one path twice or follow the same three-page route in one tab per mode. Alternate mode order across several pairs. Switching modes clears predictions. **Mode témoin** records timings without adding ranges, preloads or preconnections. The summary groups visits without identifying sites, so use comparable workloads.
 
 Run `./elan --stats` for the path, medians, 90th percentiles, sample sizes, bytes and fallback reasons. Disable logging before running `./elan --effacer-journal` to delete both files and keep them absent.
 
@@ -75,8 +81,18 @@ Each line includes a schema version, UTC timestamp and event type. A random `pag
 | `page` | Mode, first byte (`ttfb_ms`), FCP (`fcp_ms`), load (`charge_ms`), DNS, connection, response wait, bytes and counts |
 | `image` | Outcome, origin category, elapsed time, expected size, initial bytes, probe, ranges, bytes read and inserted, cooldown |
 | `vue` | Mode, outcome, timings, volumes, scripts, identifiable modules, styles, data calls, delayed image ranges and truncation |
+| `activite` | Small batches of request counts after the initial report or for interrupted loads |
 
-Schema 7 covers pages, images and views. Once newer data exists, the summary separates older records and leaves them on disk. Startup retains the original format. Up to 64 events can wait in memory for the host. Network requests never wait for disk writes.
+Schema 8 covers pages, images, views and activity. Once newer data exists, the summary separates older records and leaves them on disk. Startup retains the original format. Up to 64 events can wait in memory for the host. Network requests never wait for disk writes.
+
+### Coverage since schema 8
+
+- `trafic` groups observed HTTP(S) starts by script, stylesheet, font, image, data, media, subframe or other. The family comes from Firefox's [request type](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/ResourceType). Subframe documents count under `cadres`, their resources under their own types. No individual identifiers or headers are stored. Fetch, XHR, pings and beacons can contribute to the data group.
+- `activite` records after the initial report use `phase=suite`. One timer per document batches starts over two seconds. Navigation or tab closure requests a final flush. Interrupted loads use `phase=interrompue` and stay out of page medians. Mode changes, shutdown, host failure or disabling logging can discard pending batches. `apres_bilan` identifies image attempts that started after the initial report.
+- `navigation` uses [Navigation Timing](https://developer.mozilla.org/en-US/docs/Web/API/PerformanceNavigationTiming). `mesuree` distinguishes unavailable request timing from a real zero. `avant_requete_ms` includes visible redirects, DNS and connection setup. TLS is part of connection setup. `autre_ms` is the remainder after subtracting the other phases and can include queuing, cache work, service workers and rounding. Some cross-origin redirects can be hidden. `./elan --stats` separates foreground-only page timings.
+- `anticipation` counts shared files requested and matched, previously observed sizes, public redirects, selected external origins, origins learned without a matching element and origins seen again. `avant_html` counts confirmed early hint insertions before the first HTML byte. These counters cannot prove Firefox reused a connection, avoided a transfer or saved time.
+- `tronque_dom` and `tronque_reseau` identify separate limits. `tronque` covers either. The mutation queue holds 512 changed elements, inspects up to 2,048 entries per callback and checks up to 32 targets per animation frame with a soft 3 ms work budget. Explicitly hidden subtrees are skipped until their attributes change. Network measurements retain up to 512 entries per view. The CLI also reports stability for complete views alone.
+- `donnees_recentes` and `donnees_chevauchees` count requests around a transition. `chevauchement_ms` measures the union of the overlapping intervals clipped to the view. These requests add no bytes or starts to the view's own resource totals.
 
 ### Views and controls since schema 7
 
@@ -91,7 +107,8 @@ The `decisions` groups are `js`, `css` and `polices`. The panel and CLI share [r
 - `examinees` counts examined requests, `retenues` counts selections for a later visit and `exclusions` explains rejections.
 - `proposees` counts prior predictions. Compare `anticipes` with `non_lancees` for sent and skipped hints. Early discovery, data saving or hidden tabs can prevent a hint.
 - `nouvelles` and `lancees_nouvelles` are subsets of retained and issued hints. The engine verifies these relationships and rejects unknown reason codes.
-- Élan retains up to 128 qualifying responses and inspects up to 320 relevant HTML elements. `limite_reponses` and `limite_dom` identify those limits. Predictions expire after ten minutes in the tab.
+- Élan retains up to 128 qualifying dependency responses. It scans up to 320 stylesheet and script elements separately from 320 images, so galleries cannot exhaust the dependency scan. `limite_reponses` and `limite_dom` identify limits. Predictions expire after ten minutes in the tab.
+- Firefox can expose a completed resource in the document before the extension receives the final network event. For otherwise eligible late files, Élan allows up to 180 ms for confirmation. The request counts freeze at the initial report and view tracking starts immediately. A failed, interrupted or unconfirmed file stays out of predictions. Leaving the page closes any pending report.
 
 ### Rendering since schema 5
 
@@ -118,6 +135,24 @@ A zero [transfer size](https://developer.mozilla.org/en-US/docs/Web/API/Performa
 ## Resource selection
 
 Firefox manages connections, encryption, HTML parsing and JavaScript execution. HTTP/2 and HTTP/3 may multiplex requests. Élan can [preconnect](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preconnect) to up to two eligible external HTTPS origins previously seen on that site in the tab. Firefox may ignore hints. Linked pages are never prefetched.
+
+### Moving between pages
+
+The extension can ask the outgoing document to prepare anonymous external connections once Firefox has started a same-origin HTTPS GET. This can overlap connection setup with the HTML wait. It cannot shorten server work on the document already requested. A late public dependency without a matching element can qualify for an origin hint alone. Élan does not guess whether a detached script was a classic script or a module.
+
+Two consecutive complete loads on different paths must both select a matching public, anonymous external stylesheet or versioned script. A third path in that tab can receive up to two confirmed files totaling 128 KiB **within** the existing 384 KiB limit. The exact HTTPS document origin, file URL, type, size, module mode and any approved redirect target must match. Navigating to a different origin, interrupting a load or switching mode discards evidence.
+
+The planning step excludes parameterized pages, hidden tabs and data saving. Each document in the sequence must be a successful HTTPS GET. Responses marked private, no-store, setting cookies or varying on cookies, authorization or a wildcard prevent cross-path preloading. Firefox can deliver the document policy after the content script starts. When a confirmed file fits the budget, Élan allows up to 500 ms for that policy while Firefox continues loading. Missing policy, a completed page or a cancelled navigation prevents the preload. An anonymous connection hint from the previous document may already have been issued during the HTML wait.
+
+One miss breaks confirmation for that file. The next page has to earn it again. At 4 Mbit/s, a 128 KiB miss could occupy the entire link for about 260 ms. The estimate uses previously observed sizes. Actual bytes depend on the cache and the next response. A public resource request can still contact its host and reveal the client's address.
+
+### Public redirects
+
+Élan distinguishes [redirect events](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRedirect) with HTTP status 301, 302, 303, 307 or 308 from cached redirects, internal events, other 3xx responses and URL mismatches. Previous log versions cannot distinguish those cases. Counts refer to individual request hops.
+
+A single redirect can qualify when the original and target are static URLs on the same external HTTPS origin. Both requests must pass session checks. Both responses must be explicitly public and allow anonymous cross-origin sharing. The final response must also satisfy the usual type and size rules. Only the original element URL can be preloaded. Firefox follows the redirect. The target is never requested separately by Élan. Multi-hop chains, signed destinations, cookie-setting responses and policy changes fail validation. At most 64 pending redirects stay in tab memory.
+
+For dependencies, `Vary: Origin` is eligible only with explicit public caching, wildcard CORS and anonymous reuse in the same document origin. A supported `Accept` value is required for `Vary: Accept`. Image byte ranges keep their separate policy.
 
 ### Preloading
 

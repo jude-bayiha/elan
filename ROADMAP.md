@@ -9,7 +9,9 @@
 - [x] Test React hydration of server-rendered HTML and client-side mounting in Svelte.
 - [x] Separate in-page transitions from initial loads. Count modules, data calls and visible controls without logging paths or interactions.
 - [x] Verify button responses after hydration or mounting in the [test applications](docs/benchmarks.md#react-and-svelte).
-- [ ] Test data requests that precede URL changes and views that retain the same URL. Measure false positives on continuously updating pages.
+- [x] Count HTTP(S) starts throughout a document's lifetime, distinguish redirect outcomes and separate DOM and network truncation.
+- [x] Test data calls that start before a URL change, including responses that overlap the transition.
+- [ ] Study views that retain the same URL and false positives on continuously updating pages.
 - [ ] Separate script transfer and execution time on a test page. Vary one delay at a time.
 - [x] Capture provisional Largest Contentful Paint (LCP) when Firefox exposes it. Keep its timing and sample count separate from first paint.
 - [ ] Finalize LCP on first interaction or when the page becomes hidden. Count missing observations separately.
@@ -20,7 +22,9 @@ Validate measurements against control mode. Publish aggregate synthetic results 
 
 ## Reduce the wait for visible content
 
-- [ ] Test preconnections to useful public origins when connection setup is expensive.
+- [x] Break down time before sending the main request and try anonymous preconnections while awaiting HTML.
+- [x] Verify bounded cross-path reuse of public stylesheets and versioned scripts, including the cost of a miss.
+- [ ] Isolate the effect of preconnections with cold TLS connections, realistic latency and a warm-cache control.
 - [x] Give HTML, styles, fonts and scripts bounded priority. Measure the cost of preloading late dependencies.
 - [x] Preload simple versioned public modules and defer additional image ranges during internal navigation.
 - [ ] Measure the trade-off between waiting for dependencies and loading the main image.
