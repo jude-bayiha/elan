@@ -273,7 +273,7 @@
       load: Math.round(nav?.loadEventEnd || 0),
       paint: fcp,
       total: resources.length});
-    if (observed) ElanViews.watch(page, inView);
+    if (observed) ElanViews.watch(page, inView, resources);
   }
   const later = () => setTimeout(() => report().catch(() => {}), 120);
   if (document.readyState === "complete") later();

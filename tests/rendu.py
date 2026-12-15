@@ -262,7 +262,7 @@ def verify(mode, visits, pages, cdn, views):
             if mode == "cdn-render-burst":
                 assert not (view["tronque"] or view["tronque_dom"] or view["tronque_reseau"]), view
                 assert view["donnees_recentes"] >= 1 and view["donnees_chevauchees"] == 1, view
-                assert view["chevauchement_ms"] >= 100 and view["premier_ms"] < view["controle_ms"], view
+                assert view["chevauchement_ms"] >= 100 and view["premier_ms"] < 150, view
         # Only the warm-up and two complete loads create documents.
         assert len(pages) == 3 and all(row["rendu"]["familles"]["donnees"]["nombre"] == 1
                                        for row in pages[-2:]), (len(pages), groups)

@@ -157,7 +157,6 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   tab.early = [];
   prepareOrigins(tab, previous, d);
   tab.transfers = new Map();
-  tab.recent = [];
   tab.view = null;
   tab.sequence = 0;
   critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
@@ -283,10 +282,6 @@ function endTransfer(d) {
   const request = tab?.transfers?.get(d.requestId);
   if (!request) return;
   tab.transfers.delete(d.requestId);
-  if (request.data && !d.error && !d.redirectUrl) {
-    if (tab.recent.length === 128) tab.recent.shift();
-    tab.recent.push(d.timeStamp);
-  }
   if (tab.view) scheduler.wake();
 }
 browser.webRequest.onCompleted.addListener(endTransfer, dynamic);
@@ -308,22 +303,20 @@ function handleView(tab, msg) {
   if (!stats.logged || msg.page !== stats.page || !Number.isSafeInteger(msg.seq)) return;
   if (msg.op === "view-start" && msg.seq > tab.sequence && Number.isFinite(msg.epoch)) {
     tab.sequence = msg.seq;
-    const recent = tab.recent.filter(end => end >= msg.epoch - 500 && end < msg.epoch).length;
-    tab.recent = tab.recent.filter(end => end >= msg.epoch);
-    tab.view = {epoch: msg.epoch, since: performance.now(), waits: 0, recent};
+    tab.view = {epoch: msg.epoch, since: performance.now(), waits: 0};
     stats.viewActive = true;
     return true;
   }
   if (!tab.view || msg.seq !== tab.sequence) return;
   if (msg.op === "view-busy") return inFlight(tab);
   if (msg.op !== "view-end") return;
-  const {waits, recent} = tab.view;
+  const {waits} = tab.view;
   tab.view = null;
   stats.viewActive = false;
   scheduler.wake();
   if (msg.measurement) {
     const result = {...msg.measurement, type: "vue", page: stats.page, mode: control ? "temoin" : "actif",
-      attentes_images: waits, donnees_recentes: recent};
+      attentes_images: waits};
     stats.viewCount = (stats.viewCount || 0) + 1;
     stats.lastView = result;
     record(result);

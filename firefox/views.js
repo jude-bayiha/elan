@@ -82,8 +82,11 @@ const ElanViews = (() => {
 
   // Compare paths only within the page. Leave history, fetch, field
   // contents and input events untouched.
-  function watch(page, visible) {
+  function watch(page, visible, initial = []) {
     let key = locationKey(location), current = null, serial = 0;
+    // A fetch can finish before its asynchronous webRequest notification
+    // reaches the background script. Use the document's own time base.
+    let recent = [], observer;
     const controller = new AbortController(), options = {signal: controller.signal};
     const send = (op, view, data) => browser.runtime.sendMessage({op, page, seq: view.seq, ...data}).catch(() => null);
 
@@ -96,10 +99,8 @@ const ElanViews = (() => {
       cancelAnimationFrame(view.frame);
       if (view.mutations.takeRecords().length || view.targets.size) view.domCut = true;
       view.mutations.disconnect();
-      if (view.observer) {
-        collect(view, view.observer.takeRecords());
-        view.observer.disconnect();
-      } else collect(view, performance.getEntriesByType("resource"));
+      if (observer) receive(observer.takeRecords(), view);
+      else collect(view, performance.getEntriesByType("resource"));
       const sources = new Set();
       for (const n of document.querySelectorAll('script[type="module" i][src]')) {
         sources.add(n.src);
@@ -107,6 +108,7 @@ const ElanViews = (() => {
       }
       const measurement = view.first || view.entries.length ? summary(view.entries, sources, view.start, end,
         view.first, view.control, view.last, view.networkCut, issue, view.domCut) : null;
+      if (measurement) measurement.donnees_recentes = view.recent;
       send("view-end", view, {measurement});
     }
 
@@ -137,6 +139,16 @@ const ElanViews = (() => {
       if (current === view && view.first && performance.now() - view.last < 200) schedule(view);
     }
 
+    function receive(entries, view = current) {
+      for (const entry of entries) {
+        if (entry.initiatorType !== "fetch" && entry.initiatorType !== "xmlhttprequest") continue;
+        if (!entry.responseEnd) continue;
+        if (recent.length === 128) recent.shift();
+        recent.push(entry.responseEnd);
+      }
+      if (view && entries.length) collect(view, entries);
+    }
+
     function mutations(view, changes) {
       // Frameworks may insert fragments whose first node is invisible.
       // Bound the work even for batches of ignored nodes.
@@ -148,8 +160,10 @@ const ElanViews = (() => {
           const node = added[i] || change.target;
           if (node.nodeType === Node.COMMENT_NODE) continue;
           const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+          // Attribute removal is observed below. Do not make a visible
+          // sibling wait behind hundreds of explicitly hidden nodes.
           if (!el || el === document.body || el === document.documentElement || view.targets.has(el) ||
-              el.closest("head,script,style,noscript,template")) continue;
+              el.closest("[hidden],head,script,style,noscript,template")) continue;
           if (view.targets.size >= 512) { view.domCut = true; break batch; }
           view.targets.add(el);
         }
@@ -186,17 +200,26 @@ const ElanViews = (() => {
       key = next;
       if (current) finish(current, "remplacee");
       if (document.hidden) return;
-      const view = current = {seq: ++serial, start: performance.now(), first: 0, control: 0, last: 0,
+      const start = performance.now();
+      if (observer) receive(observer.takeRecords());
+      else {
+        recent = [];
+        receive(performance.getEntriesByType("resource"));
+      }
+      const count = recent.filter(end => end >= start - 500 && end <= start).length;
+      recent = [];
+      const view = current = {seq: ++serial, start, recent: count, first: 0, control: 0, last: 0,
         targets: new Set(), entries: [], hints: new Map(), frame: 0, domCut: false, networkCut: false};
       send("view-start", view, {epoch: performance.timeOrigin + view.start});
       view.mutations = new MutationObserver(changes => mutations(view, changes));
       view.mutations.observe(document, {childList: true, subtree: true, characterData: true,
         attributes: true, attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-busy", "inert"]});
-      if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes("resource")) {
-        view.observer = new PerformanceObserver(list => collect(view, list.getEntries()));
-        view.observer.observe({type: "resource"});
-      }
       view.timeout = setTimeout(() => finish(view, "expiration"), 8000);
+    }
+    if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes("resource")) {
+      receive(initial);
+      observer = new PerformanceObserver(list => receive(list.getEntries()));
+      observer.observe({type: "resource"});
     }
     // Native notification arrives when history changes. Tab updates
     // provide a fallback where the API is unavailable.
@@ -210,6 +233,8 @@ const ElanViews = (() => {
       controller.abort();
       browser.runtime.onMessage.removeListener(onMessage);
       if (current) finish(current, "quitte");
+      observer?.disconnect();
+      recent = [];
     }
     function onMessage(msg, sender) {
       if (sender.id !== browser.runtime.id || msg.page !== page) return;
