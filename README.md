@@ -22,15 +22,18 @@ The installer adds per-user launchers and a native messaging host. The last comm
 
 1. Open a public page and select **Élan**. Check first paint and when visible images finish loading.
 2. Open **Rendu** (rendering) to inspect HTML timing and requests for styles, scripts, fonts, images and data before first paint.
-3. In **Décisions** (decisions), check which resources qualified for preloading and why others were excluded. Reload the same path in the same tab to see which predictions Firefox received.
-4. Navigate within an application without reloading the document. **Vues** (views) shows the first visible change, estimated stability and network activity.
-5. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. Use **Bilan** (summary) or `./elan --stats` to compare timings and unused bytes.
+3. In **Réseau** (network), watch HTTP request counts before and after the initial report. Compare the time before sending the HTML request with the wait for the first byte of its response.
+4. In **Décisions** (decisions), inspect which resources qualified for preloading and why others were excluded. Reload the same path or visit three different public pages of the same site in one tab.
+5. Navigate within an application without reloading the document. **Vues** (views) shows the first visible change, estimated stability and network activity.
+6. Enable **Mode témoin** (control mode), reload and repeat. Alternate modes over several runs. Use **Bilan** (summary) or `./elan --stats` to compare timings and unused bytes.
 
 ## How it works
 
 On a page with twenty photos, only two may be visible. The [scheduler](firefox/scheduler.js) gives those two priority when another request might help. Firefox continues the original download while the [local engine](elan_dl/browser_host.py) checks the byte ranges. A successful assembly tells you that Firefox used some parallel data. Compare elapsed times to see whether that helped.
 
-On repeat visits, Élan can preload a public stylesheet, font, script or image. Since 0.9 it can also anticipate a versioned JavaScript module. During an in-page transition, it can delay extra image requests while the app imports code or fetches data. Élan never replays API calls.
+On repeat visits, Élan can preload a public stylesheet, font, script, versioned module or image. Version 0.10 can also [reuse evidence across paths](docs/firefox.md#moving-between-pages) and recognize a single public redirect within one CDN origin. After two different pages both use the same eligible late stylesheet or versioned script, Élan can ask Firefox to fetch it earlier on the next page. The cross-path budget is 128 KiB in estimated file sizes. **Réseau** reports unmatched predictions. The [three-page benchmark](docs/benchmarks.md#three-page-navigation) measures the potential gain and the cost of a miss.
+
+During an in-page transition, Élan can delay extra image requests while the app imports code or fetches data. Élan never replays API calls.
 
 The [React and Svelte tests](docs/benchmarks.md#react-and-svelte) use a synthetic click to verify that a button responds. During everyday browsing, Élan relies on visual and network signals. A visible button may still be waiting for its event handler.
 
