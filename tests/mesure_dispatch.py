@@ -15,11 +15,11 @@ from .firefox_demo import ROOT, sample
 
 # First compare exactly the same seven images with two connection limits.
 PRIMARY = ("open8", "heavy", "full8", "gallery8", "last", "h2", "script", "data", "style", "dynamic",
-           "first", "single", "fast", "stall", *dispatch.THUMBNAILS, *dispatch.CACHE)
-THREE_ARMS = ("gallery8", "last", "h2", "script", "data", "style", "dynamic", *dispatch.CACHE)
+           "first", "single", "fast", "stall", *dispatch.THUMBNAILS, *dispatch.CACHE, *dispatch.ARTICLES)
+THREE_ARMS = ("gallery8", "last", "h2", "script", "data", "style", "dynamic", *dispatch.CACHE, *dispatch.ARTICLES)
 CHECKS = ("last-default", "empty-active", "unplaced-active", "route-active", "route-control",
           "responsive8-active", "responsive8-control")
-METRICS = ("ttfb_ms", "paint_ms", "selected_ms", "largest_ms", "ready_ms", "all_ms", "load_ms")
+METRICS = ("ttfb_ms", "paint_ms", "selected_ms", "largest_ms", "ready_ms", "both_ms", "all_ms", "load_ms")
 
 
 def schedule():
@@ -44,8 +44,11 @@ def measure(case, group, arm):
         row["visible"] = result["visible"]
         row["first_four"] = [index for index, ms in starts[:4]]
         row["visible_starts_ms"] = [dict(starts)[i] for i in row["visible"]]
-    elif case in dispatch.ASSETS:
+    elif case in dispatch.ASSETS or case in dispatch.ARTICLES:
         row.update(asset_sent_ms=result["asset_sent_ms"], first_image_ms=result["first_image_ms"])
+        if case in dispatch.ARTICLES:
+            row.update(response_delay_ms=result["response_delay_ms"], asset_ends_ms=result["asset_ends_ms"],
+                       selected_start_ms=dict(starts)[result["decoded"] - 1])
     elif case in dispatch.CACHE:
         row["revalidated"] = result["revalidated"]
         if row["revalidated"]:
@@ -53,7 +56,7 @@ def measure(case, group, arm):
     elif result["selected_ms"]:
         hero = 0 if case in ("single", "first") else result["decoded"] - 1
         row["selected_start_ms"] = dict(starts)[hero]
-    row.update({metric: result[metric] for metric in METRICS if result[metric]})
+    row.update({metric: result[metric] for metric in METRICS if result.get(metric)})
     if arm == "active":
         row["order"] = result["order"]
     return row
@@ -123,6 +126,7 @@ def main():
     assert {row["body_bytes"] for row in selected("open8")} == {row["body_bytes"] for row in selected("heavy")}
     assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.THUMBNAILS}) == 1
     assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.CACHE}) == 1
+    assert len({row["body_bytes"] for row in rows if row["case"] in dispatch.ARTICLES}) == 1
     report = {
         "extension": version, "browser": browser, "h2": h2.__version__, "python": sys.version.split()[0],
         "source_fingerprint": digest,
@@ -134,8 +138,11 @@ def main():
                   "Only cached8 (fresh) and revalidate8 (304) reuse a photo displayed on the preceding page. "
                   "Request and body counts cover only the new page. "
                   "Body bytes include the document, images and any app asset. Excludes headers, TLS and test plumbing. "
-                  "first is a zero-based image index, or -1 for the app asset. first_ms and selected_start_ms "
+                  "first is a zero-based image index, or negative for an app file. first_ms and selected_start_ms "
                   "use server time from receipt of the document request, as do asset_sent_ms and first_image_ms. "
+                  "Articles use a stylesheet, a deferred script and JSON (asset_ends_ms in that order). The far "
+                  "variants use 400 ms response delays. both_ms ends when the visible photo has decoded and the "
+                  "button has responded to a synthetic click. "
                   "Thumbnail cases use 28 images. selected_ms "
                   "is the last of four visible decodes. All validation and pixel checks passed.",
         "arms": {"plain": "No extension", "active": "Priority permission granted in the disposable manifest",
