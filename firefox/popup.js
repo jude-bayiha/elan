@@ -46,7 +46,7 @@ function showRender(s) {
 
 const views = {page: "current", render: "render-view", network: "network-view", routes: "route-view",
   choices: "choice-view", report: "history"};
-let snapshot = null, historyReport = null;
+let snapshot = null, historyReport = null, permissionPending = false;
 function showNetwork() {
   if (el("network-view").hidden) return;
   const scope = el("network-scope").value, current = scope === "current";
@@ -235,6 +235,10 @@ async function render(op = "snapshot") {
   el("control").checked = s.control;
   el("opt-in").checked = s.hints;
   el("opt-in").disabled = !s.enabled || s.control;
+  if (!permissionPending) {
+    el("order").checked = s.orderGranted;
+    el("order").disabled = !s.enabled || s.control || (!s.connected && !s.orderGranted);
+  }
   el("saved").textContent = !s.enabled ? "Pause · aucune nouvelle mesure." :
     !s.connected ? "Écriture impossible · moteur indisponible." :
     !s.logging ? "Journal désactivé." : s.saved === false ? "Échec d’écriture du journal." :
@@ -243,7 +247,15 @@ async function render(op = "snapshot") {
   el("state").textContent = !s.enabled ? "En pause · Recharge la page après réactivation." :
     !s.connected ? "Moteur local indisponible. Le chargement normal reste disponible." :
     s.control ? "Témoin · Accélération coupée" :
-    (s.hints ? "Préchargement" : "À la demande") + (s.load ? " · Dernier chargement" : " · En attente");
+    s.orderGranted && !s.ordering ? "Priorité activée · Recharge la page" :
+    (s.hints ? "Préchargement" : s.orderGranted ? "À la demande · Priorité active" : "À la demande") +
+      (s.load ? " · Dernier chargement" : " · En attente");
+  const showOrder = !s.control && s.orderGranted && s.ordering;
+  el("preconnect-row").hidden = el("preload-row").hidden = !s.hints || showOrder;
+  el("order-row").hidden = el("delay-row").hidden = !showOrder;
+  const counters = s.ordonnancement;
+  el("order-counts").textContent = showOrder ? counters.prioritaires + " / " + counters.differees : "—";
+  el("order-delay").textContent = showOrder && counters.differees ? time(counters.attente_max_ms) : "—";
   el("paint").textContent = time(s.paint);
   el("load").textContent = time(s.load);
   el("ttfb").textContent = time(s.ttfb);
@@ -264,6 +276,23 @@ function refresh(op) {
 el("toggle").onclick = () => refresh("toggle");
 el("control").onchange = () => refresh("control");
 el("opt-in").onchange = () => refresh("hints");
+el("order").onclick = async event => {
+  const grant = event.target.checked, notice = el("order-message");
+  permissionPending = event.target.disabled = true;
+  notice.hidden = true;
+  try {
+    // permissions.request must stay in the user's change handler.
+    const permission = {permissions: ["proxy"]};
+    const ok = await (grant ? browser.permissions.request(permission) : browser.permissions.remove(permission));
+    if (!ok) throw new Error();
+  } catch (_) {
+    notice.textContent = grant ? "Permission non accordée." : "Permission toujours accordée.";
+    notice.hidden = false;
+  } finally {
+    permissionPending = false;
+    refresh("permission");
+  }
+};
 el("logging").onchange = () => refresh("logging");
 for (const id of Object.keys(views)) el(id).onclick = () => showTab(id);
 el("choice-family").onchange = el("choice-scope").onchange = showChoices;

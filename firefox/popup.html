@@ -24,12 +24,17 @@
 <div><dt title="Dernier événement de chargement mesuré pour les images à l’écran lors du relevé.">Images visibles chargées</dt><dd id="visible-time">—</dd></div>
 <div><dt title="Le navigateur peut masquer la taille des ressources externes. Les plages supplémentaires ne sont pas incluses.">Ressources · volume visible</dt><dd><span id="total">—</span> · <span id="bytes">—</span></dd></div>
 <div><dt>Requêtes d’images externes</dt><dd id="external">—</dd></div>
-<div><dt>Préconnexions demandées</dt><dd id="connections">—</dd></div>
-<div><dt title="Ressources retrouvées sur la page parmi les préchargements demandés. Firefox décide de leur réutilisation.">Préchargements retrouvés</dt><dd id="preloads">—</dd></div>
+<div id="preconnect-row"><dt>Préconnexions demandées</dt><dd id="connections">—</dd></div>
+<div id="preload-row"><dt title="Ressources retrouvées sur la page parmi les préchargements demandés. Firefox décide de leur réutilisation.">Préchargements retrouvés</dt><dd id="preloads">—</dd></div>
+<div id="order-row" hidden><dt title="Requêtes originales passées en priorité et requêtes hors écran décalées depuis le début de la page.">Prioritaires / décalées</dt><dd id="order-counts">—</dd></div>
+<div id="delay-row" hidden><dt>Décalage maximal hors écran</dt><dd id="order-delay">—</dd></div>
 <div><dt title="Images dont Élan découpe le transfert et images attendant un créneau. Firefox poursuit tous les chargements.">En cours / en file</dt><dd id="queue">—</dd></div>
-<div><dt>Images prioritaires · plages</dt><dd><span id="priority">—</span> · <span id="extra">—</span></dd></div>
+<div><dt>Découpages prioritaires · plages</dt><dd><span id="priority">—</span> · <span id="extra">—</span></dd></div>
 <div><dt>Images assemblées / replis</dt><dd id="split">—</dd></div>
 </dl>
+<label><input type="checkbox" id="order" aria-describedby="order-help" disabled>Priorité aux images visibles</label>
+<p id="order-help" class="definition">Permission « proxy » de Firefox. Élan change l’ordre des départs et conserve ton routage.</p>
+<p id="order-message" class="definition" role="status" hidden></p>
 </section>
 </section>
 <section id="render-view" hidden>
