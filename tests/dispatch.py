@@ -14,9 +14,10 @@ ASSETS = {
 }
 HEAVY = ("heavy", "open8", "full8")
 THUMBNAILS = {"front8": [0, 1, 2, 3], "mixed8": [1, 6, 14, 25], "back8": [24, 25, 26, 27]}
-EIGHT = ("open8", "full8", "gallery8", "responsive8", *THUMBNAILS)
+CACHE = ("cached8", "revalidate8")
+EIGHT = ("open8", "full8", "gallery8", "responsive8", *THUMBNAILS, *CACHE)
 CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "route", "h2", "gallery8",
-         "responsive8", *HEAVY, *ASSETS, *THUMBNAILS)
+         "responsive8", *HEAVY, *ASSETS, *THUMBNAILS, *CACHE)
 ARMS = ("plain", "control", "active", "default")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
@@ -159,6 +160,7 @@ def configure(server, extension, png, options):
         server.fixture = server.fixture.ljust(7000)
     server.lock = threading.Lock()
     server.starts = []
+    server.prior = []
     if case == "fast":
         server.shaper.rate = 12500000
     if arm in ("active", "control"):
@@ -180,8 +182,17 @@ def serve(handler):
     if server.case == "route":
         assert getattr(handler.connection, "via_fixture", False)
     mime = "text/html"
+    cache = server.case in CACHE
+    repeat = cache and path == f"/p{server.hero}.png?fixture=private"
+    status = 200
     if path == "/warm":
         data = WARM
+        if cache:
+            # The first page displays the same photo. Wait for its decode
+            # before following the link. No hidden or speculative request.
+            image = f'<img src="/p{server.hero}.png?fixture=private">'.encode()
+            data = data.replace(b"<script>", image + b"<script>").replace(
+                b'fetch("/go")', b'Promise.all([fetch("/go"),document.images[0].decode()])')
     elif path == "/go":
         server.reported.wait(15)
         data = b"ok"
@@ -197,14 +208,23 @@ def serve(handler):
           (server.case in ASSETS and path == ASSETS[server.case][0])):
         index = int(path[2:].split(".")[0]) if path.startswith("/p") else -1
         with server.lock:
-            server.starts.append((index, round(1000 * (time.monotonic() - server.start)),
-                                  "trial=dispatch" in handler.headers.get("Cookie", ""),
-                                  "Range" in handler.headers))
+            if not server.requests:
+                assert repeat
+                server.prior.append(index)
+                assert "Range" not in handler.headers and "If-None-Match" not in handler.headers
+                assert "trial=dispatch" in handler.headers.get("Cookie", "")
+            else:
+                server.starts.append((index, round(1000 * (time.monotonic() - server.start)),
+                                      "trial=dispatch" in handler.headers.get("Cookie", ""),
+                                      "Range" in handler.headers))
         if index < 0:
             _, mime, data = ASSETS[server.case]
         else:
             mime = "image/png"
             data = server.image if index == server.hero else server.background
+            if repeat and server.requests:
+                assert server.case == "revalidate8" and handler.headers.get("If-None-Match") == '"photo"'
+                status, data = 304, b""
         if server.case == "stall" and index == server.hero:
             time.sleep(1.8)
         elif server.case != "fast":
@@ -213,12 +233,17 @@ def serve(handler):
         server.results.append(path)
         handler.send_error(404)
         return
-    handler.send_response(200)
-    if path == "/":
+    handler.send_response(status)
+    if path == "/" or (cache and path == "/warm"):
         handler.send_header("Set-Cookie", "trial=dispatch; Secure; HttpOnly; SameSite=Lax")
     handler.send_header("Content-Type", mime)
-    handler.send_header("Cache-Control", "private, no-store")
-    handler.send_header("Content-Length", str(len(data)))
+    if repeat:
+        handler.send_header("ETag", '"photo"')
+        handler.send_header("Cache-Control", "private, " + ("max-age=3600" if server.case == "cached8" else "no-cache"))
+    else:
+        handler.send_header("Cache-Control", "private, no-store")
+    if status != 304:
+        handler.send_header("Content-Length", str(len(data)))
     handler.end_headers()
     for offset in range(0, len(data), 4096):
         block = data[offset:offset + 4096]
@@ -248,7 +273,15 @@ def verify(server, journal):
     asset = server.case in ASSETS
     expected = len(server.fixture) + len(server.image) + len(server.background) * (server.count - 1)
     assert server.sent == expected + (len(ASSETS[server.case][2]) if asset else 0)
-    assert Counter(s[0] for s in server.starts) == Counter(range(-int(asset), server.count)), server.starts
+    cached = server.case == "cached8"
+    assert server.prior == ([server.hero] if server.case in CACHE else []), server.prior
+    assert Counter(s[0] for s in server.starts) == Counter(range(-int(asset), server.count - cached)), server.starts
+    body_bytes = server.sent
+    if server.prior:
+        result["previous_image_requests"] = len(server.prior)
+        result["revalidated"] = not cached
+        # Exclude the previous page from the reported network size.
+        body_bytes -= len(server.image)
     assert bool(result["ready_ms"]) == asset
     if asset:
         result["asset_sent_ms"] = server.asset_sent
@@ -270,7 +303,7 @@ def verify(server, journal):
         assert not page["prechargements"] and not page["preconnexions"] and not page["octets_retenus"]
         assert all(not g["examinees"] for g in page["decisions"].values())
         if server.arm == "active" and server.case != "dynamic":
-            assert page["exclusions"] == {"cookie": server.count}, page["exclusions"]
+            assert page["exclusions"] == {"cookie": server.count - cached}, page["exclusions"]
         order = page["ordonnancement"]
         if server.case == "responsive8":
             assert page["trafic"]["images"] == server.count
@@ -285,10 +318,10 @@ def verify(server, journal):
                     order[k] = max(n, order[k]) if k == "attente_max_ms" else order[k] + n
         if server.arm in ("default", "control"):
             assert not any(order.values()), order
-        if server.case in ("empty", "unplaced", "single"):
+        if server.case in ("empty", "unplaced", "single", "cached8"):
             assert not order["differees"], order
         if order["prioritaires"] and order["differees"] == server.count - 1:
             assert server.starts[0][0] == server.hero, server.starts
         result["order"] = order
-    return dict(mode=server.scenario, body_bytes=server.sent, requests=len(server.starts) + 1,
+    return dict(mode=server.scenario, body_bytes=body_bytes, requests=len(server.starts) + 1,
                 starts=[s[:2] for s in server.starts], **result)
