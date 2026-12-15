@@ -390,7 +390,8 @@ def tls(server, d, profile):
             "-addext", "basicConstraints=critical,CA:TRUE")
     openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
             "-out", csr, "-subj", "/CN=127.0.0.1")
-    config.write_text("basicConstraints=CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+    config.write_text("basicConstraints=CA:FALSE\nsubjectAltName=IP:127.0.0.1,DNS:dispatch.test\n"
+                      "extendedKeyUsage=serverAuth\n")
     openssl("x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key, "-CAcreateserial",
             "-out", cert, "-days", "1", "-extfile", config)
     db = "sql:" + str(profile)
@@ -509,14 +510,16 @@ def sample(mode, debug=False, secure=False, test_zip=False, *, benchmark=False):
                 else:
                     server.image = png(3, 3)
                     fixture = traffic if mode == "traffic" else document
-                p = launch_zip(d, extension, env, options, output, url + "warm",
-                               install=not mode.endswith("-plain"))
-                try:
-                    return fixture.verify(server, journal)
-                finally:
-                    server.reported.set()
-                    p.terminate()
-                    p.wait(timeout=10)
+                routed = mode.startswith("dispatch-route-")
+                with dispatch.route(server, options) if routed else nullcontext(url) as address:
+                    p = launch_zip(d, extension, env, options, output, address + "warm",
+                                   install=not mode.endswith("-plain"))
+                    try:
+                        return fixture.verify(server, journal)
+                    finally:
+                        server.reported.set()
+                        p.terminate()
+                        p.wait(timeout=10)
             if mode in ("cdn-pages-delayed", "cdn-pages-unknown", "cdn-pages-fast"):
                 # Deliver only the document's policy after the completion
                 # event, or withhold it entirely on the third document.

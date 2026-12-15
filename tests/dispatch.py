@@ -1,11 +1,18 @@
 """Measure original requests on a shared link without any site or extension hints."""
 from collections import Counter
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
 import time
 
 
-CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "heavy")
+ASSETS = {
+    "script": ("/app.js", "text/javascript", b"window.appReady()" + b" " * 32768),
+    "style": ("/app.css", "text/css", b"body{--ready:yes}" + b" " * 32768),
+    "data": ("/app.json", "application/json", b'{"ready":true}' + b" " * 32768),
+}
+CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "heavy", "route", *ASSETS)
 ARMS = ("plain", "control", "active")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
@@ -17,6 +24,40 @@ fetch("/go").then(() => setTimeout(() => {
 </script>"""
 
 
+@contextmanager
+def route(server, options):
+    """A fixed local endpoint accepts CONNECT only for the fixture's own reserved name.
+
+    It has no upstream socket. The HTTPS handler itself runs on the accepted
+    connection. Direct routing would leave the .test name unreachable.
+    """
+    host = f"dispatch.test:{server.server_port}"
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_CONNECT(self):
+            if self.path != host:
+                self.send_error(403)
+                return
+            self.send_response(200, "Connection Established")
+            self.end_headers()
+            with server.socket.context.wrap_socket(self.connection, server_side=True) as channel:
+                channel.via_fixture = True
+                server.RequestHandlerClass(channel, self.client_address, server)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as probe:
+        options["network.proxy.ssl_port"] = probe.server_port
+        thread = threading.Thread(target=probe.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"https://{host}/"
+        finally:
+            probe.shutdown()
+            thread.join()
+
+
 def page(case, count, hero):
     markup = []
     for i in range(count):
@@ -26,6 +67,13 @@ def page(case, count, hero):
             position = 'style="display:none"'
         markup.append(f'<img id="photo{i}" loading="eager" src="/p{i}.png?fixture=private" {position}>')
     pictures = "".join(markup)
+    if case in ASSETS:
+        pictures += {
+            "script": '<script src="/app.js"></script>',
+            "style": ('<link rel="stylesheet" href="/app.css"><script>'
+                      'if(getComputedStyle(document.body).getPropertyValue("--ready")==="yes")appReady()</script>'),
+            "data": '<script>fetch("/app.json").then(r=>r.json()).then(r=>{if(r.ready)appReady()})</script>',
+        }[case]
     if case == "dynamic":
         pictures = ('<script>setTimeout(()=>{history.pushState({}, "", "/view");'
                     f'document.body.insertAdjacentHTML("beforeend",{json.dumps(pictures)})'
@@ -35,7 +83,12 @@ def page(case, count, hero):
 const target = """ + str(hero) + """;
 const click = +sessionStorage.click - performance.timeOrigin;
 const ms = value => Math.round(value - click);
-let selected = 0, count = 0, lcp = 0;
+let selected = 0, count = 0, lcp = 0, ready = 0;
+function appReady() {
+  const button = document.querySelector("button");
+  button.disabled = false;
+  ready = performance.now();
+}
 if (PerformanceObserver.supportedEntryTypes.includes("largest-contentful-paint")) {
   new PerformanceObserver(list => { for (const e of list.getEntries()) lcp = e.startTime; })
     .observe({type:"largest-contentful-paint", buffered:true});
@@ -57,20 +110,21 @@ document.addEventListener("load", async event => {
     const nodes = document.querySelectorAll("link[rel=preload],link[rel=modulepreload],link[rel=preconnect],link[rel=prefetch]");
     await fetch("/result", {method:"POST", body:JSON.stringify({
       valid, decoded:count, hints:nodes.length, selected_ms:selected ? ms(selected) : 0,
+      ready_ms:ready ? ms(ready) : 0,
       paint_ms:fcp ? ms(fcp.startTime) : 0, largest_ms:lcp ? ms(lcp) : 0,
       ttfb_ms:ms(nav.responseStart), load_ms:ms(nav.loadEventEnd), all_ms:ms(all),
       navigation_ms:Math.round(nav.loadEventEnd)
     })});
   }, 350);
 }, true);
-</script><body><h1>Gallery</h1>""" + pictures).encode()
+</script><body><h1>Gallery</h1>""" + ('<button disabled>Start</button>' if case in ASSETS else "") + pictures).encode()
 
 
 def configure(server, extension, png):
     _, case, arm = server.scenario.split("-")
     server.case, server.arm = case, arm
     server.count = 1 if case == "single" else 7 if case == "heavy" else 20
-    server.hero = -1 if case == "empty" else 0 if case in ("single", "first") else server.count - 1
+    server.hero = -1 if case in ("empty", *ASSETS) else 0 if case in ("single", "first") else server.count - 1
     server.image = png(160, 128)
     server.background = png(1024, 512) if case == "heavy" else server.image
     server.fixture = page(case, server.count, server.hero)
@@ -92,6 +146,8 @@ def configure(server, extension, png):
 
 def serve(handler):
     server, path = handler.server, handler.path
+    if server.case == "route":
+        assert getattr(handler.connection, "via_fixture", False)
     mime = "text/html"
     if path == "/warm":
         data = WARM
@@ -106,14 +162,18 @@ def serve(handler):
         server.start = time.monotonic()
         data = server.fixture
         time.sleep(.06)
-    elif path.startswith("/p") and path.endswith(".png?fixture=private"):
-        index = int(path[2:].split(".")[0])
+    elif ((path.startswith("/p") and path.endswith(".png?fixture=private")) or
+          (server.case in ASSETS and path == ASSETS[server.case][0])):
+        index = int(path[2:].split(".")[0]) if path.startswith("/p") else -1
         with server.lock:
             server.starts.append((index, round(1000 * (time.monotonic() - server.start)),
                                   "trial=dispatch" in handler.headers.get("Cookie", ""),
                                   "Range" in handler.headers))
-        mime = "image/png"
-        data = server.image if index == server.hero else server.background
+        if index < 0:
+            _, mime, data = ASSETS[server.case]
+        else:
+            mime = "image/png"
+            data = server.image if index == server.hero else server.background
         if server.case == "stall" and index == server.hero:
             time.sleep(1.8)
         elif server.case != "fast":
@@ -131,7 +191,7 @@ def serve(handler):
     handler.end_headers()
     for offset in range(0, len(data), 4096):
         block = data[offset:offset + 4096]
-        if path == "/" or mime == "image/png":
+        if path not in ("/warm", "/go", "/result"):
             server.shaper.wait(len(block))
             with server.lock:
                 server.sent += len(block)
@@ -151,8 +211,11 @@ def verify(server, journal):
     result = server.result
     assert not server.results and server.requests == 1, (server.results, server.requests)
     assert not result["hints"] and result["valid"] and result["decoded"] == server.count, result
-    assert server.sent == len(server.fixture) + len(server.image) + len(server.background) * (server.count - 1)
-    assert Counter(s[0] for s in server.starts) == Counter(range(server.count)), server.starts
+    asset = server.case in ASSETS
+    expected = len(server.fixture) + len(server.image) + len(server.background) * (server.count - 1)
+    assert server.sent == expected + (len(ASSETS[server.case][2]) if asset else 0)
+    assert Counter(s[0] for s in server.starts) == Counter(range(-int(asset), server.count)), server.starts
+    assert bool(result["ready_ms"]) == asset
     assert all(cookie and not ranged for _, _, cookie, ranged in server.starts), server.starts
     assert bool(result["selected_ms"]) == (server.hero >= 0), result
     if server.arm == "plain":
@@ -169,5 +232,5 @@ def verify(server, journal):
         if server.arm == "active" and server.case != "dynamic":
             assert page["exclusions"] == {"cookie": server.count}, page["exclusions"]
         result["order"] = page.get("ordonnancement")
-    return dict(mode=server.scenario, body_bytes=server.sent, requests=server.count + 1,
+    return dict(mode=server.scenario, body_bytes=server.sent, requests=len(server.starts) + 1,
                 starts=[s[:2] for s in server.starts], **result)
