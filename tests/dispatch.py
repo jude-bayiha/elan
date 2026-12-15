@@ -12,14 +12,34 @@ ASSETS = {
     "style": ("/app.css", "text/css", b"body{--ready:yes}" + b" " * 32768),
     "data": ("/app.json", "application/json", b'{"ready":true}' + b" " * 32768),
 }
+# A normal page needs a stylesheet, a script and a data response. Check
+# the actual control is visible and enabled before the synthetic click.
+ARTICLE_FILES = (
+    ASSETS["style"],
+    ("/article.js", "text/javascript", b"""
+    (async () => {
+      const info = await fetch("/app.json").then(r => r.json());
+      if (!info.ready || getComputedStyle(document.body).getPropertyValue("--ready") !== "yes") return;
+      const button = document.querySelector("button");
+      button.addEventListener("click", appReady, {once:true});
+      button.disabled = false;
+      const box = button.getBoundingClientRect();
+      if (document.elementFromPoint(box.x + box.width/2, box.y + box.height/2) === button) button.click();
+    })();
+    """.ljust(32768)),
+    ASSETS["data"],
+)
+ARTICLES = {"article8": .06, "articlefar8": .4, "articleh2": .06, "articlefarh2": .4}
+MULTIPLEX = ("h2", "articleh2", "articlefarh2")
 HEAVY = ("heavy", "open8", "full8")
 THUMBNAILS = {"front8": [0, 1, 2, 3], "mixed8": [1, 6, 14, 25], "back8": [24, 25, 26, 27]}
 CACHE = ("cached8", "revalidate8")
-EIGHT = ("open8", "full8", "gallery8", "responsive8", *THUMBNAILS, *CACHE)
+EIGHT = ("open8", "full8", "gallery8", "responsive8", *THUMBNAILS, *CACHE, "article8", "articlefar8")
 CASES = ("last", "first", "single", "fast", "unplaced", "dynamic", "empty", "stall", "route", "h2", "gallery8",
-         "responsive8", *HEAVY, *ASSETS, *THUMBNAILS, *CACHE)
+         "responsive8", *HEAVY, *ASSETS, *THUMBNAILS, *CACHE, *ARTICLES)
 ARMS = ("plain", "control", "active", "default")
 MODES = tuple(f"dispatch-{case}-{arm}" for case in CASES for arm in ARMS)
+H2_MODES = frozenset(f"dispatch-{case}-{arm}" for case in MULTIPLEX for arm in ARMS)
 WARM = b"""<!doctype html><link rel="icon" href="data:,"><a href="/">Visit</a>
 <script>
 fetch("/go").then(() => setTimeout(() => {
@@ -64,11 +84,12 @@ def route(server, options):
 
 
 def page(case, count, hero):
+    article = case in ARTICLES
     visible = THUMBNAILS.get(case, [hero] if hero >= 0 else [])
     width, height = (48, 32) if case in THUMBNAILS else (160, 128)
     markup = []
     for i in range(count):
-        top, left = (64, 8 + 60 * visible.index(i)) if i in visible else (3000 + i * 150, 8)
+        top, left = (180 if article else 64, 8 + 60 * visible.index(i)) if i in visible else (3000 + i * 150, 8)
         position = f'width="{width}" height="{height}" style="position:absolute;top:{top}px;left:{left}px"'
         if case == "unplaced" and i != hero:
             position = 'style="display:none"'
@@ -95,6 +116,8 @@ def page(case, count, hero):
         pictures = ('<script>setTimeout(()=>{history.pushState({}, "", "/view");'
                     f'document.body.insertAdjacentHTML("beforeend",{json.dumps(pictures)})'
                     '}, 400)</script>')
+    head = '<link rel="stylesheet" href="/app.css"><script defer src="/article.js"></script>' if article else ""
+    control = '<button disabled>Start</button>' if case in ASSETS or article else ""
     return ("""<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
 <title>Shared link</title><script>
 const targets = """ + json.dumps(visible) + """;
@@ -142,12 +165,16 @@ document.addEventListener("load", async event => {
     })});
   }, 350);
 }, true);
-</script><body><h1>Gallery</h1>""" + ('<button disabled>Start</button>' if case in ASSETS else "") + pictures).encode()
+</script>""" + head + '<body><h1>Gallery</h1>' + control + pictures).encode()
 
 
 def configure(server, extension, png, options):
     _, case, arm = server.scenario.split("-")
     server.case, server.arm = case, arm
+    files = ARTICLE_FILES if case in ARTICLES else (ASSETS[case],) if case in ASSETS else ()
+    server.assets = {path: (-index, mime, data) for index, (path, mime, data) in enumerate(files, 1)}
+    server.ends = {}
+    server.delay = ARTICLES.get(case, .06)
     if case in EIGHT:
         options["network.http.max-persistent-connections-per-server"] = 8
     server.count = {"single": 1, "heavy": 7, "open8": 7, "full8": 9}.get(case, 28 if case in THUMBNAILS else 20)
@@ -203,10 +230,9 @@ def serve(handler):
         server.requests += 1
         server.start = time.monotonic()
         data = server.fixture
-        time.sleep(.06)
-    elif ((path.startswith("/p") and path.endswith(".png?fixture=private")) or
-          (server.case in ASSETS and path == ASSETS[server.case][0])):
-        index = int(path[2:].split(".")[0]) if path.startswith("/p") else -1
+        time.sleep(server.delay)
+    elif (path.startswith("/p") and path.endswith(".png?fixture=private")) or path in server.assets:
+        index = server.assets[path][0] if path in server.assets else int(path[2:].split(".")[0])
         with server.lock:
             if not server.requests:
                 assert repeat
@@ -218,7 +244,7 @@ def serve(handler):
                                       "trial=dispatch" in handler.headers.get("Cookie", ""),
                                       "Range" in handler.headers))
         if index < 0:
-            _, mime, data = ASSETS[server.case]
+            _, mime, data = server.assets[path]
         else:
             mime = "image/png"
             data = server.image if index == server.hero else server.background
@@ -228,7 +254,7 @@ def serve(handler):
         if server.case == "stall" and index == server.hero:
             time.sleep(1.8)
         elif server.case != "fast":
-            time.sleep(.06)
+            time.sleep(server.delay)
     else:
         server.results.append(path)
         handler.send_error(404)
@@ -252,8 +278,8 @@ def serve(handler):
             with server.lock:
                 server.sent += len(block)
         handler.wfile.write(block)
-    if server.case in ASSETS and path == ASSETS[server.case][0]:
-        server.asset_sent = round(1000 * (time.monotonic() - server.start))
+    if path in server.assets:
+        server.ends[index] = round(1000 * (time.monotonic() - server.start))
     if path == "/result":
         server.done.set()
 
@@ -267,25 +293,30 @@ def verify(server, journal):
     server.reported.set()
     assert server.done.wait(45 if server.case in HEAVY else 16), server.starts
     result = server.result
-    assert result["protocol"] == ("h2" if server.case == "h2" else "http/1.1"), result
+    assert result["protocol"] == ("h2" if server.case in MULTIPLEX else "http/1.1"), result
     assert not server.results and server.requests == 1, (server.results, server.requests)
     assert not result["hints"] and result["valid"] and result["decoded"] == server.count, result
-    asset = server.case in ASSETS
+    assets = len(server.assets)
     expected = len(server.fixture) + len(server.image) + len(server.background) * (server.count - 1)
-    assert server.sent == expected + (len(ASSETS[server.case][2]) if asset else 0)
+    assert server.sent == expected + sum(len(body) for _, _, body in server.assets.values())
     cached = server.case == "cached8"
     assert server.prior == ([server.hero] if server.case in CACHE else []), server.prior
-    assert Counter(s[0] for s in server.starts) == Counter(range(-int(asset), server.count - cached)), server.starts
+    assert Counter(s[0] for s in server.starts) == Counter(range(-assets, server.count - cached)), server.starts
     body_bytes = server.sent
     if server.prior:
         result["previous_image_requests"] = len(server.prior)
         result["revalidated"] = not cached
         # Exclude the previous page from the reported network size.
         body_bytes -= len(server.image)
-    assert bool(result["ready_ms"]) == asset
-    if asset:
-        result["asset_sent_ms"] = server.asset_sent
+    assert bool(result["ready_ms"]) == bool(assets)
+    if assets:
+        assert len(server.ends) == assets
+        result["asset_sent_ms"] = max(server.ends.values())
         result["first_image_ms"] = min(ms for i, ms, *_ in server.starts if i >= 0)
+        if server.case in ARTICLES:
+            result["response_delay_ms"] = round(1000 * server.delay)
+            result["both_ms"] = max(result["selected_ms"], result["ready_ms"])
+            result["asset_ends_ms"] = [server.ends[-i] for i in range(1, assets+1)]
     assert all(cookie and not ranged for _, _, cookie, ranged in server.starts), server.starts
     assert bool(result["selected_ms"]) == (server.hero >= 0), result
     assert result["visible"] == THUMBNAILS.get(server.case, [server.hero] if server.hero >= 0 else [])
@@ -321,7 +352,7 @@ def verify(server, journal):
         if server.case in ("empty", "unplaced", "single", "cached8"):
             assert not order["differees"], order
         if order["prioritaires"] and order["differees"] == server.count - 1:
-            assert server.starts[0][0] == server.hero, server.starts
+            assert next(i for i, *_ in server.starts if i >= 0) == server.hero, server.starts
         result["order"] = order
     return dict(mode=server.scenario, body_bytes=body_bytes, requests=len(server.starts) + 1,
                 starts=[s[:2] for s in server.starts], **result)

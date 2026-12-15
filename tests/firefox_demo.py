@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle(self):
         try:
-            if self.server.scenario.startswith("dispatch-h2-"):
+            if self.server.scenario in dispatch.H2_MODES:
                 from . import http2_fixture
                 return http2_fixture.handle(self.connection, self.server)
             super().handle()
@@ -403,7 +403,7 @@ def tls(server, d, profile):
     subprocess.run(["certutil", "-N", "-d", db, "--empty-password"], check=True)
     subprocess.run(["certutil", "-A", "-d", db, "-n", "Test local", "-t", "C,,", "-i", ca], check=True)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    if server.scenario.startswith("dispatch-h2-"):
+    if server.scenario in dispatch.H2_MODES:
         import h2  # Optional benchmark dependency. Fail before launching Firefox.
         context.set_alpn_protocols(["h2"])
     context.load_cert_chain(cert, key)
