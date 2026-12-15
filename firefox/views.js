@@ -1,14 +1,36 @@
 "use strict";
 
 const ElanViews = (() => {
-  const controls = "button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=link]";
+  const controls = "button,a[href],input:not([type=hidden]),select,textarea,[role]:is([role=button],[role=link])";
   function hasControl(root, visible) {
     const active = el => !el.matches(":disabled") && !el.closest(
       '[inert],[hidden],[aria-hidden=true],[aria-disabled=true],[aria-busy=true]') && visible(el);
     const parent = root.closest?.(controls);
     if (parent && active(parent)) return true;
+    // Avoid allocating a list for the entire subtree when the first
+    // control is visible. Keep the original 40-control limit on fallback.
+    const first = root.querySelector(controls);
+    if (!first) return false;
+    if (active(first)) return true;
+    // Walk dense groups (a hidden menu, for example) until we reach
+    // the original cap. Hand sparse subtrees back to the selector engine.
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = first;
+    const limit = 40;
+    let checked = 1, gap = 0;
+    while (gap < 12) {
+      const next = walker.nextNode();
+      if (!next) return false;
+      if (!next.matches(controls)) {
+        gap++;
+        continue;
+      }
+      if (active(next)) return true;
+      if (++checked === limit) return false;
+      gap = 0;
+    }
     const found = root.querySelectorAll(controls);
-    for (let i = 0; i < Math.min(found.length, 40); i++) if (active(found[i])) return true;
+    for (let i = checked; i < Math.min(found.length, limit); i++) if (active(found[i])) return true;
     return false;
   }
 

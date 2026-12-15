@@ -51,6 +51,46 @@ const cut=ElanViews.summary([],new Set(),10,9000,0,0,0,false,"expiration");
 assert(cut.duree_ms === 8000 && cut.stable_ms === 0);
 """)
 
+    def test_control_probe_stops_at_the_first_match_and_keeps_the_forty_item_cap(self):
+        self.check("""
+const performance={now:()=>21}, requestAnimationFrame=()=>1, cancelAnimationFrame=()=>{};
+const addEventListener=()=>{};
+let controls=[], first=0, all=0, nodes=[];
+const NodeFilter={SHOW_ELEMENT:1};
+const document={hidden:false,readyState:"complete",
+  querySelector(){first++;return controls[0]||null;},
+  createTreeWalker(root,what){
+    assert(root===document && what===NodeFilter.SHOW_ELEMENT);
+    let i;
+    return {set currentNode(node){i=nodes.indexOf(node);assert(i>=0);},
+            nextNode:()=>nodes[++i]||null};
+  },
+  querySelectorAll(){all++;return controls;}};
+function itemWith(state) {
+  return {matches:sel=>sel===":disabled" ? state==="disabled" : state!=="text",
+          closest:()=>state==="hidden", visible:state==="visible"};
+}
+function check(items, probes, expected){
+  nodes=items;controls=items.filter(el=>el.matches("control"));first=all=0;
+  const visited=new Set();
+  const finish=ElanViews.initialControl(el=>{
+    assert(!visited.has(el));visited.add(el);return el.visible;
+  });
+  assert(finish()===expected && first===1 && all===probes);
+}
+const yes=itemWith("visible"), off=itemWith("outside"), hidden=itemWith("hidden");
+check([],0,0);
+check([yes,hidden],0,21);
+check([off,itemWith("disabled"),hidden,yes],0,21);
+check([...Array(39).fill(hidden),yes],0,21);
+check([...Array(40).fill(hidden),yes],0,0);
+const gap=Array(12).fill(itemWith("text"));
+check([off,...gap.slice(1),yes],0,21);
+check([off,...gap,yes],1,21);
+check([hidden,off,...gap,...Array(37).fill(hidden),yes],1,21);
+check([hidden,off,...gap,...Array(38).fill(hidden),yes],1,0);
+""")
+
     def test_anchor_is_not_a_route(self):
         self.check("""
 const key=(hash,search="")=>ElanViews.locationKey({pathname:"/a",search,hash});
@@ -84,7 +124,7 @@ function measure(nodes,requests,drain) {
   listeners.popstate();
   now+=20;
   onMutation([{addedNodes:Array.from({length:nodes},()=>({nodeType:1,closest:()=>null,
-    isConnected:true,querySelectorAll:()=>[]}))}]);
+    isConnected:true,querySelector:()=>null}))}]);
   if(drain) while(frame) {const next=frame;frame=null;next();}
   onResource({getEntries:()=>Array(requests).fill(item("secret","fetch",now-5,now,12))});
   now+=20;
