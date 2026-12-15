@@ -73,6 +73,17 @@ class JournalTest(unittest.TestCase):
         self.assertIn("Page chargée · médiane 810 ms · p90 810 ms · n=1", priority)
         self.assertNotIn("912 ms", priority)
 
+    def test_mixed_application_counts_are_disjoint_and_keep_prior_schema_nine_records(self):
+        page = self.demand_page()
+        self.assertNotIn("avec_application", page["ordonnancement"])
+        self.assertTrue(journal.record(page))
+        order = dict(page["ordonnancement"], avec_dependance=2, avec_application=9)
+        self.assertTrue(journal.record(dict(page, ordonnancement=order)))
+        for wrong in (10, -1, True, "x"):
+            self.assertFalse(journal.valid(dict(page, ordonnancement=dict(order, avec_application=wrong))))
+        report = journal.summary()["modes"]["actif"]["diagnostic"]["ordonnancement"]
+        self.assertEqual((report["differees"], report["avec_dependance"], report["avec_application"]), (22, 2, 9))
+
     def test_foreground_scheduling_excludes_pages_hidden_after_dispatch(self):
         page = self.demand_page()
         self.assertTrue(journal.record(dict(page, onglet_masque=1, images_visibles_ms=0)))

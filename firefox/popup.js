@@ -296,6 +296,8 @@ async function render(op = "snapshot") {
   el("order-row").hidden = el("delay-row").hidden = !showOrder;
   const counters = s.ordonnancement;
   el("order-counts").textContent = showOrder ? counters.prioritaires + " / " + counters.differees : "—";
+  el("order-counts").title = showOrder ? counters.avec_application + " décalées pour une image visible et " +
+    "l’application, " + counters.avec_dependance + " pour une dépendance seule." : "";
   el("order-delay").textContent = showOrder && counters.differees ? time(counters.attente_max_ms) : "—";
   el("paint").textContent = time(s.paint);
   el("load").textContent = time(s.load);

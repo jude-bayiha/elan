@@ -197,7 +197,7 @@ queue.finish(2); await step(80);
 check(sent.join()==="2" && a.size===2);
 working = false;
 queue.dependencyDone(a); await step(0);
-check(sent.join()==="2,1,3" && a.counts.attente_max_ms===280);
+check(sent.join()==="2,1,3" && a.counts.attente_max_ms===280 && a.counts.avec_application===2);
 working = true;
 start(a,[4,5,6],[2,0,0]); await step(225);
 working = false;

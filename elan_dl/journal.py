@@ -107,8 +107,10 @@ VIEW_V8 = VIEW | VIEW_EXTRA
 ACTIVITY = {"type", "page", "mode", "phase", "trafic"}
 STRATEGIES = {"demande": "À la demande", "priorite": "Priorité sans préchargement",
               "anticipation": "Préchargement", "mixte": "Préchargement et priorité", "temoin": "Témoin"}
-ORDER = ("rafales", "examinees", "prioritaires", "differees", "avec_dependance", "expirees", "replis")
+ORDER = ("rafales", "examinees", "prioritaires", "differees", "avec_dependance", "avec_application",
+         "expirees", "replis")
 ORDER_KEYS = {*ORDER, "attente_max_ms"}
+ORDER_INITIAL = ORDER_KEYS - {"avec_application"}  # 0.11.0 used a single kind of visible priority.
 PAGE_V9 = PAGE_V8 | {"strategie", "ordonnancement"}
 ACTIVITY_V9 = ACTIVITY | {"strategie", "ordonnancement"}
 IMAGE_V9 = IMAGE_V8 | {"strategie"}
@@ -273,14 +275,14 @@ def _dispatch(event):
     if "ordonnancement" not in event:
         return True
     order = event["ordonnancement"]
-    if not _counters(order, ORDER_KEYS):
+    if not (_counters(order, ORDER_KEYS) or _counters(order, ORDER_INITIAL)):
         return False
     if strategy not in ("priorite", "mixte"):
         return not any(order.values())
     count, batches, held = order["examinees"], order["rafales"], order["differees"]
     return (3 * batches <= count <= 64 * batches
             and order["prioritaires"] + held + order["replis"] <= count
-            and order["expirees"] <= held and order["avec_dependance"] <= held
+            and order["expirees"] <= held and order["avec_dependance"] + order.get("avec_application", 0) <= held
             and bool(order["prioritaires"]) == (held > order["avec_dependance"])
             and (held > 0 or not order["attente_max_ms"]))
 
@@ -752,8 +754,9 @@ def _display_diagnostics(data, views):
         if q["rafales"]:
             print(f"  Priorité avant envoi · {q['rafales']} rafales · {q['examinees']} requêtes examinées · "
                   f"{q['prioritaires']} prioritaires · {q['differees']} décalées")
-            print(f"    Dont {q['avec_dependance']} pour le rendu ou les données · "
-                  f"{q['expirees']} libérées au délai limite · {q['replis']} sans classement")
+            print(f"    Dont {q['avec_application']} pour une image et l’application · "
+                  f"{q['avec_dependance']} pour une dépendance seule")
+            print(f"    {q['expirees']} libérées au délai limite · {q['replis']} sans classement")
             delay = q["attente_max_ms"]
             if delay["n"]:
                 print(f"    Décalage maximal par relevé · médiane {delay['mediane_ms']} ms · "

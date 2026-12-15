@@ -5,7 +5,7 @@
 // No request is replayed, edited or cancelled.
 class ImageDispatch {
   static counters() {
-    return {rafales: 0, examinees: 0, prioritaires: 0, differees: 0, avec_dependance: 0,
+    return {rafales: 0, examinees: 0, prioritaires: 0, differees: 0, avec_dependance: 0, avec_application: 0,
       expirees: 0, replis: 0, attente_max_ms: 0};
   }
 
@@ -102,6 +102,7 @@ class ImageDispatch {
       // Both the visible body and actual startup work need the link.
       batch.mixed = high.length > 0 && !batch.compact && !!tab.working?.();
       if (batch.guarded) counts.avec_dependance += low.length;
+      if (batch.mixed) counts.avec_application += low.length;
       counts.prioritaires += high.length;
       counts.differees += low.length;
       batch.ahead = new Set(high);
