@@ -76,6 +76,46 @@ python3 -m venv --system-site-packages .venv
 
 The same article uses eight HTTP/1.1 slots (`article8`, `articlefar8`) or a single HTTP/2 connection (`articleh2`, `articlefarh2`). The two `far` cases impose a 400 ms delay on the HTML and every response in place of 60 ms. These are controlled response delays. They do not emulate TLS setup, variable radio conditions or packet loss.
 
+### Measured results in 0.11.1
+
+[Download the summaries and all 361 samples](../mesures/priorite-011.json). These tests used Firefox 162.0 on Linux. Within each row, the server delivered the same number of requests and body bytes in every mode. No page requested a speculative resource or an additional byte range. The first three timing columns are medians in milliseconds from the click. A dash means that no control was run for that case.
+
+- On the article, the target requires both a decoded photo and a successful button click.
+- For the last three rows, the target is a working button. The thumbnail rows require all four visible images.
+- Other targets are single visible images. The final column always ends at the last image decode. On a page with a late handler, that can precede the button click.
+
+| Target | Firefox | Control | Priority | Runs with deferrals (of 6) | All images, Firefox → priority |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Article, HTTP/1.1 at 60 ms | 2,374.5 | 1,941.5 | 561.5 | 6 | 2,950.5 → 2,985.5 |
+| Article, HTTP/1.1 at 400 ms | 3,685 | 3,304.5 | 1,589 | 6 | 4,589.5 → 4,292 |
+| Article, HTTP/2 at 60 ms | 2,848.5 | 2,865 | 521.5 | 6 | 2,846 → 2,948 |
+| Article, HTTP/2 at 400 ms | 3,567.5 | 3,573.5 | 1,528.5 | 6 | 3,512.5 → 3,988 |
+| 20 photos, last in markup, 8 HTTP/1.1 connections | 1,860 | 1,834 | 331 | 6 | 2,639 → 2,685.5 |
+| 20 photos, last in markup, 6 connections | 1,434.5 | 1,424.5 | 340 | 6 | 2,650.5 → 2,707 |
+| 20 photos, one HTTP/2 connection | 2,655.5 | 2,678.5 | 325 | 6 | 2,656 → 2,679 |
+| 20 photos, first in markup | 831.5 | — | 325.5 | 6 | 2,648 → 2,700 |
+| 20 photos added by the app after 400 ms | 1,794.5 | 1,826 | 724 | 6 | 3,037.5 → 3,111 |
+| One photo | 292.5 | — | 306.5 | 0 | 292.5 → 306.5 |
+| One fresh cached photo, 19 new photos | 93.5 | 104 | 105.5 | 0 | 2,521.5 → 2,556 |
+| One revalidated photo, 19 new photos | 180 | 205.5 | 214.5 | 6 | 2,523 → 2,610.5 |
+| Four of 28 thumbnails, visible set first | 265 | — | 290 | 0 | 569 → 592.5 |
+| Four of 28 thumbnails, mixed order | 346 | — | 273 | 6 | 570.5 → 575.5 |
+| Four of 28 thumbnails, visible set last | 376 | — | 276 | 6 | 581 → 581 |
+| 20 photos at 100 Mbit/s | 192 | — | 140.5 | 6 | 306 → 341 |
+| Visible response held for 1.8 s | 2,761.5 | — | 2,587 | 6 | 2,761.5 → 2,912.5 |
+| Six large files, 8 connections | 1,125 | — | 318 | 6 | 19,180 → 19,215.5 |
+| Same six large files, 6 connections | 19,179 | — | 325.5 | 6 | 19,179 → 19,223 |
+| Eight large files, 8 connections | 25,474.5 | — | 331.5 | 6 | 25,474.5 → 25,523 |
+| Button waiting for JavaScript | 492.5 | 502.5 | 265.5 | 6 | 2,734.5 → 2,783 |
+| Button waiting for JSON | 516 | 507.5 | 258.5 | 6 | 2,739 → 2,776 |
+| Button waiting for CSS | 249 | 261 | 255 | 6 | 2,775 → 2,782 |
+
+**What improved.** Each article made 24 requests for 1,336,376 bytes. All 24 matched pairs reached the joint target earlier with priority. On HTTP/1.1 at 60 ms, the last of the six priority runs to reach it took 569 ms. The fastest Firefox-only run took 1,932 ms. First contentful paint barely moved (319.5 to 321 ms). With HTTP/2 and equal stream weights, a stylesheet competing with the gallery finished sooner. First paint moved from 1,481.5 to 379.5 ms. Stream priorities on a real server can differ.
+
+**Where the large ratios come from.** With six large images occupying six HTTP/1.1 slots, the server received the small visible request 18,962 ms after the document request. With priority, it arrived after 123.5 ms. The same seven images with eight slots left room for that request after 147 ms even without Élan. With all eight slots occupied, priority moved visible decode forward by 25,143 ms. The last image finished 48.5 ms later by difference of medians, with paired delays of 33 to 62 ms. These savings describe a specific queue. The link still carried the same 12,653,861 bytes in the eight-slot stress case.
+
+**Costs and exceptions.** The single photo, fresh cache hit and already leading thumbnails had no deferrals. Their median times increased by 14, 12 and 25 ms respectively. Priority added 34.5 ms for a revalidated target. The slow-response HTTP/2 article finished its images 475.5 ms later even though the joint target was ready 2,039 ms earlier. In the last-thumbnail case visible completion improved by 100 ms and total image time stayed the same. Small differences can include browser and test noise. A control run can have a different request order from plain Firefox. The sample count is too small to predict rare delays or a speedup for an arbitrary site.
+
 ### Firefox connection limits
 
 [The limit experiment](../tests/mesure_connexions.py) uses the same server and ZIP. Only the disposable profile's `network.http.max-persistent-connections-per-server` preference changes within each case and mode. The case names retain the original fixture names. The recorded `limit` overrides the numeric suffix. Four blocks test 8, 9, 10 and 12 in a balanced order. Each limit occupies every position once and precedes each other limit once. Each pair compares Firefox alone with priority enabled. The pair order reverses in alternate blocks. This makes 128 fresh profiles across four scenarios, with four samples per limit and mode.
