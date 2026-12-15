@@ -13,7 +13,7 @@
     "default_icon": "icon.svg", "default_popup": "popup.html"
   },
   "icons": {"48": "icon.svg", "96": "icon.svg"},
-  "background": {"scripts": ["policy.js", "decisions.js", "scheduler.js", "background.js"]},
+  "background": {"scripts": ["policy.js", "decisions.js", "traffic.js", "scheduler.js", "background.js"]},
   "content_scripts": [{
     "matches": ["http://*/*","https://*/*"],
     "run_at": "document_start", "js": ["policy.js", "rendu.js", "views.js", "page.js"]
