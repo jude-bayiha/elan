@@ -13,6 +13,8 @@ def run(mode, pair):
     event = log[-1]
     network = result["network_test"]
     assert len(log) == 3 and event["fcp_ms"] > 0 and not any(p["onglet_masque"] for p in log)
+    expected = "temoin" if mode.endswith("-control") else "actif"
+    assert all(p["mode"] == expected for p in log)
     assert network["cdn_bytes"] == [114688] * 3 and network["cdn_requests"] == [2] * 3
     assert event["anticipation"]["octets_sans_correspondance"] == 0
     row = {
@@ -21,12 +23,23 @@ def run(mode, pair):
         "ttfb_ms": event["ttfb_ms"], "fcp_ms": event["fcp_ms"], "load_ms": event["charge_ms"],
         "session_load_ms": sum(p["charge_ms"] for p in log),
         "site_bytes": network["site_bytes"][-1], "cdn_bytes": network["cdn_bytes"][-1],
+        "session_body_bytes": sum(network["site_bytes"]) + sum(network["cdn_bytes"]),
         "cdn_requests": network["cdn_requests"][-1],
         "early_hints": event["anticipation"]["avant_html"],
         "matched_shared_files": event["anticipation"]["communs_retrouves"],
     }
     print(pair, row["mode"], row["fcp_ms"], row["load_ms"], file=sys.stderr, flush=True)
     return row
+
+
+def missed_prediction():
+    result = sample("cdn-pages-miss", secure=True, test_zip=True)
+    missed, following = [e for e in result["journal"] if e["type"] == "page"][-2:]
+    size = result["network_test"]["cdn_bytes"][-2]
+    assert size == missed["anticipation"]["octets_sans_correspondance"] == 114688
+    assert missed["prechargements"] == 2 and not missed["retrouves"] and not following["prechargements"]
+    return {"mode": "active", "unused_requests": missed["prechargements"],
+            "unused_body_bytes": size, "next_page_preloads": following["prechargements"]}
 
 
 def main():
@@ -36,6 +49,7 @@ def main():
         for mode in (order if pair % 2 else reversed(order)):
             rows.append(run(mode, pair))
     assert len({r["site_bytes"] for r in rows}) == 1
+    assert len({r["session_body_bytes"] for r in rows}) == 1
     metrics = ("ttfb_ms", "fcp_ms", "load_ms", "session_load_ms")
     medians = {m: {k: median(r[k] for r in rows if r["mode"] == m) for k in metrics}
                for m in ("active", "control")}
@@ -47,7 +61,7 @@ def main():
                    "550 ms and each external response by 65 ms. Measure the third page unless indicated. "
                    "Site bytes cover HTML and the discovery script. CDN bytes cover the stylesheet and "
                    "script. Exclude headers, TLS and harness requests. Session time sums the three loads.",
-        "samples": rows, "medians": medians,
+        "samples": rows, "medians": medians, "separate_miss_case": missed_prediction(),
     }, indent=2))
 
 
