@@ -86,6 +86,9 @@ function forgetHints(tab) {
   clearTimeout(tab.expiry);
   tab.origins = [];
   tab.learned = [];
+  tab.evidence = [];
+  tab.redirects?.clear();
+  tab.early = [];
   tab.fonts.clear();
   tab.candidates = [];
   if (!tab.stats.logged) {
@@ -100,9 +103,12 @@ function badge(tabId, label) {
 }
 browser.browserAction.setBadgeBackgroundColor({color: "#006c66"});
 function leavePage(id) {
+  const tab = tabs.get(id);
+  tab?.traffic?.flush();
+  if (tab && !tab.stats.logged) forgetHints(tab);
   scheduler.cancel(id, "navigation");
   for (const [request, item] of critical) if (item.tabId === id) critical.delete(request);
-  clearTimeout(tabs.get(id)?.layoutTimer);
+  clearTimeout(tab?.layoutTimer);
 }
 browser.tabs.onRemoved.addListener(id => {
   leavePage(id);
@@ -120,13 +126,38 @@ function mapHeaders(list) {
   return out;
 }
 
+// A real top-level GET has already begun. The previous document may
+// still be able to prepare anonymous connections during the HTML wait.
+// No hover tracking, synthetic navigations or speculative API requests.
+function prepareOrigins(tab, previous, d) {
+  if (control || !tab.origins.length || !previous.logged || !previous.sharePage ||
+      previous.hidden || previous.saveData || !tab.key || Date.now() >= tab.expires || d.method !== "GET") return;
+  const url = new URL(d.url);
+  if (url.protocol !== "https:" || url.origin !== tab.site || url.search || url.username || url.password) return;
+  const origins = tab.origins.filter(item => item.safe && item.anonymous).map(item => item.origin);
+  if (!origins.length) return;
+  const stats = tab.stats;
+  browser.tabs.sendMessage(d.tabId, {op: "prepare", page: previous.page, origins}, {frameId: 0})
+    .then(result => {
+      if (tab.stats !== stats || stats.claimed || !Array.isArray(result) || Date.now() >= tab.expires) return;
+      tab.early = origins.filter(origin => result.includes(origin));
+    }).catch(() => {});
+}
+
 browser.webRequest.onBeforeRequest.addListener(d => {
   if (!enabled || d.tabId < 0 || d.incognito) return;
   leavePage(d.tabId);
   const tab = state(d.tabId);
   tab.layoutTimer = null;
+  const previous = tab.stats;
   tab.stats = fresh(true);
+  tab.traffic = new ElanTraffic.Log(tab.stats.page, control ? "temoin" : "actif", record);
+  tab.redirects = new Map();
+  tab.redirectOverflow = false;
+  tab.early = [];
+  prepareOrigins(tab, previous, d);
   tab.transfers = new Map();
+  tab.recent = [];
   tab.view = null;
   tab.sequence = 0;
   critical.set(d.requestId, {stats: tab.stats, tabId: d.tabId,
@@ -140,6 +171,19 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   badge(d.tabId, control ? "T" : "");
 }, {urls: http, types: ["main_frame"]});
 
+browser.webRequest.onBeforeRequest.addListener(d => {
+  if (!enabled || d.incognito || d.tabId < 0 || d.type === "main_frame") return;
+  tabs.get(d.tabId)?.traffic?.add(d.type);
+}, {urls: http});
+
+browser.webRequest.onHeadersReceived.addListener(d => {
+  const item = critical.get(d.requestId);
+  if (!item?.html || d.statusCode !== 200 || control || d.method !== "GET" || !d.responseHeaders) return;
+  const h = mapHeaders(d.responseHeaders);
+  item.stats.sharePage = d.url.startsWith("https://") && !("set-cookie" in h) && !("set-cookie2" in h) &&
+    !/\b(private|no-store)\b/i.test(h["cache-control"] || "") && !/\b(cookie|authorization)\b/i.test(h.vary || "");
+}, {urls: http, types: ["main_frame"]}, ["responseHeaders"]);
+
 // Firefox can deliver document_start before the nonblocking network event.
 // Each navigation belongs to one document, even on reload.
 function startPage(id, url, msg) {
@@ -148,21 +192,26 @@ function startPage(id, url, msg) {
     tab.stats.claimed = true;
     tab.stats.hidden = msg.hidden;
     tab.stats.saveData = msg.saveData;
-    const key = url.search ? "" : url.origin + url.pathname;
+    const key = url.search || url.username || url.password ? "" : url.origin + url.pathname;
     const sameSite = tab.site === url.origin && Date.now() < tab.expires;
+    const changed = sameSite && tab.key !== key;
     const stop = !key ? "page_parametree" : Date.now() >= tab.expires ? "expiration" :
-      !sameSite || tab.key !== key ? "chemin_change" : msg.hidden ? "masquee" : msg.saveData ? "economie" : null;
-    if (!control) ElanChoices.proposals(tab.stats, tab.learned, stop);
-    if (!sameSite || !key || tab.key !== key) {
-      tab.learned = [];
-      tab.fonts.clear();
-    }
-    if (!sameSite) tab.origins = [];
+      !sameSite || (changed && !tab.stats.sharePage) ? "chemin_change" :
+      msg.hidden ? "masquee" : msg.saveData ? "economie" : null;
+    const across = !stop && changed ? ElanPolicy.across(tab.learned) : null;
+    if (!control) ElanChoices.proposals(tab.stats, tab.learned, stop, across);
+    tab.evidence = stop || control || !tab.stats.sharePage ? [] : tab.learned.filter(item => item.shareable);
+    tab.changed = changed;
+    if (stop || changed) tab.fonts.clear();
+    const previous = stop || control ? [] : (across ? [...across] : tab.learned);
+    const origins = stop || control ? [] : tab.origins.filter(item => !changed || item.safe);
+    const early = sameSite && !control ? tab.early : [];
+    tab.learned = [];
+    tab.origins = [];
+    tab.early = [];
     tab.key = key;
     tab.site = url.origin;
-    const predict = !control && !msg.hidden && !msg.saveData;
-    return {page: tab.stats.page, measureOnly: control, previous: predict ? tab.learned : [],
-      origins: predict ? tab.origins : []};
+    return {page: tab.stats.page, measureOnly: control, previous, origins, early, changed};
   }
   const current = claim(tabs.get(id));
   if (current) return Promise.resolve(current);
@@ -186,7 +235,7 @@ function skip(stats, reason) {
 const renderScope = {urls: http, types: ["main_frame", ...dependencies.types]};
 browser.webRequest.onResponseStarted.addListener(d => {
   const item = critical.get(d.requestId);
-  if (item?.html) item.firstByte = d.timeStamp;
+  if (item?.html) item.firstByte = item.stats.htmlStart = d.timeStamp;
 }, {urls: http, types: ["main_frame"]});
 
 function finishCritical(d) {
@@ -205,11 +254,11 @@ function finishCritical(d) {
   scheduler.wake();
 }
 browser.webRequest.onBeforeRequest.addListener(d => {
-  const stats = tabs.get(d.tabId)?.stats;
+  const tab = tabs.get(d.tabId), stats = tab?.stats;
   if (!enabled || control || d.incognito || d.frameId !== 0 || !stats?.observed || stats.logged ||
       critical.has(d.requestId)) return;
   stats.critical++;
-  critical.set(d.requestId, ElanChoices.begin(d, stats));
+  critical.set(d.requestId, ElanChoices.begin(d, stats, tab.redirects));
 }, dependencies);
 browser.webRequest.onBeforeSendHeaders.addListener(d => {
   ElanChoices.request(critical.get(d.requestId), d);
@@ -221,24 +270,31 @@ browser.webRequest.onCompleted.addListener(finishCritical, renderScope);
 browser.webRequest.onErrorOccurred.addListener(finishCritical, renderScope);
 browser.webRequest.onBeforeRedirect.addListener(finishCritical, renderScope);
 
-// After the initial report, track only request boundaries for this tab.
-// An import or fetch may start before the transition message arrives.
+// Include requests which straddle the initial report or start just
+// before a client-side transition. Keep only timing and a data flag.
 const dynamic = {urls: http, types: [...dependencies.types, "xmlhttprequest"]};
 browser.webRequest.onBeforeRequest.addListener(d => {
   const tab = tabs.get(d.tabId);
-  if (!enabled || !tab?.stats.logged || d.frameId !== 0 || d.incognito) return;
-  if (tab.transfers.size < 256) tab.transfers.set(d.requestId, d.timeStamp);
+  if (!enabled || !tab?.stats.observed || d.frameId !== 0 || d.incognito) return;
+  if (tab.transfers.size < 256) tab.transfers.set(d.requestId, {start: d.timeStamp, data: d.type === "xmlhttprequest"});
 }, dynamic);
 function endTransfer(d) {
   const tab = tabs.get(d.tabId);
-  if (tab?.transfers?.delete(d.requestId) && tab.view) scheduler.wake();
+  const request = tab?.transfers?.get(d.requestId);
+  if (!request) return;
+  tab.transfers.delete(d.requestId);
+  if (request.data && !d.error && !d.redirectUrl) {
+    if (tab.recent.length === 128) tab.recent.shift();
+    tab.recent.push(d.timeStamp);
+  }
+  if (tab.view) scheduler.wake();
 }
 browser.webRequest.onCompleted.addListener(endTransfer, dynamic);
 browser.webRequest.onErrorOccurred.addListener(endTransfer, dynamic);
 browser.webRequest.onBeforeRedirect.addListener(endTransfer, dynamic);
 
 function inFlight(tab) {
-  for (const start of tab.transfers.values()) if (start >= tab.view.epoch - 16) return true;
+  for (const {start, data} of tab.transfers.values()) if (start >= tab.view.epoch - (data ? 750 : 16)) return true;
   return false;
 }
 browser.tabs.onUpdated.addListener((id, change) => {
@@ -252,20 +308,22 @@ function handleView(tab, msg) {
   if (!stats.logged || msg.page !== stats.page || !Number.isSafeInteger(msg.seq)) return;
   if (msg.op === "view-start" && msg.seq > tab.sequence && Number.isFinite(msg.epoch)) {
     tab.sequence = msg.seq;
-    tab.view = {epoch: msg.epoch, since: performance.now(), waits: 0};
+    const recent = tab.recent.filter(end => end >= msg.epoch - 500 && end < msg.epoch).length;
+    tab.recent = tab.recent.filter(end => end >= msg.epoch);
+    tab.view = {epoch: msg.epoch, since: performance.now(), waits: 0, recent};
     stats.viewActive = true;
     return true;
   }
   if (!tab.view || msg.seq !== tab.sequence) return;
   if (msg.op === "view-busy") return inFlight(tab);
   if (msg.op !== "view-end") return;
-  const {waits} = tab.view;
+  const {waits, recent} = tab.view;
   tab.view = null;
   stats.viewActive = false;
   scheduler.wake();
   if (msg.measurement) {
     const result = {...msg.measurement, type: "vue", page: stats.page, mode: control ? "temoin" : "actif",
-      attentes_images: waits};
+      attentes_images: waits, donnees_recentes: recent};
     stats.viewCount = (stats.viewCount || 0) + 1;
     stats.lastView = result;
     record(result);
@@ -387,6 +445,7 @@ browser.webRequest.onHeadersReceived.addListener(inspectResponse, scope,
 // Keep displaying the original stream. Append the tail only when all ranges
 // have arrived, passed validation and match the same version.
 function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
+  const afterReport = Number(stats.logged);
   let filter;
   try { filter = browser.webRequest.filterResponseData(d.requestId); }
   catch (_) { return skip(stats, "filtre"); }
@@ -434,7 +493,7 @@ function accelerate(d, stats, total, etag, external, key, mime, added, accept) {
     if (issue !== "assemble" && issue !== "rapide") stats.fallback++;
     if (!control) record({type: "image", page: stats.page, issue,
       dependances_en_cours: job.dependencies || 0,
-      attente_vue: Number(!!job.viewWait),
+      attente_vue: Number(!!job.viewWait), apres_bilan: afterReport,
       attente_rendu: Number(!!job.renderWait), nouvelle_admission: Number(added), file_ms: job.wait || 0, prioritaire: Number(!!job.priority),
       externe: Number(external), temporisation: Number(slow), sonde_octets: offset,
       duree_ms: Math.round(duration), requetes: requests,
@@ -561,6 +620,9 @@ function learn(tab, visible, truncated) {
   tab.fonts = result.fonts;
   tab.origins = result.origins;
   tab.learned = result.files;
+  if (!tab.stats.sharePage) for (const file of tab.learned) file.shareable = false;
+  ElanPolicy.confirm(tab.learned, tab.evidence || [], tab.changed);
+  tab.evidence = [];
   tab.expires = Date.now() + 600000;
   clearTimeout(tab.expiry);
   tab.expiry = setTimeout(() => forgetHints(tab), 600000);
@@ -582,6 +644,7 @@ function changeMode(op, ids) {
     if (tab.stats.logged) browser.tabs.sendMessage(id,
       {op: "view-stop", page: tab.stats.page}, {frameId: 0}).catch(() => {});
     clearTimeout(tab.layoutTimer);
+    tab.traffic?.reset();
     forgetHints(tab);
   }
   tabs.clear();
@@ -590,6 +653,7 @@ function changeMode(op, ids) {
 function snapshot(id) {
   const jobs = scheduler.forTab(id);
   return {enabled, connected, control, logging, saved, ...(tabs.get(id)?.stats || fresh()),
+    traffic: tabs.get(id)?.traffic?.total,
     running: jobs.filter(j => j.slots).length, waiting: jobs.filter(j => !j.slots && j.queued).length};
 }
 browser.runtime.onMessage.addListener((msg, sender) => {
@@ -599,6 +663,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     if (msg.op === "logging") {
       logging = !logging;
       waiting.length = 0;
+      for (const tab of tabs.values()) tab.traffic?.reset();
       saved = null;
       try { localStorage.setItem("journal", logging ? "on" : "off"); } catch (_) {}
       if (logging) record({type: "demarrage"});
@@ -621,6 +686,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     const {paint, load, total, preloads, bytes, ttfb, unknown, rendu, controle_ms, modules, modules_anticipes} = msg;
     if (!rendu.html_ms && tab.stats.documentMs) rendu.html_ms = tab.stats.documentMs;
     tab.stats.logged = true;
+    tab.redirects.clear();
     Object.assign(tab.stats, {rendu, paint, load, total, preloads, bytes, ttfb, controle_ms, modules, modules_anticipes, visibleMs: msg.visibleMs,
       connections: msg.connections, reused: msg.reused});
     const budget = {octets_retenus: 0, hors_budget: 0, octets_hors_budget: 0, supplement_768: 0};
@@ -636,7 +702,12 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       }
       forgetHints(tab);
     }
+    const anticipation = {...msg.anticipation, redirections_retenues: tab.stats.redirectsSelected || 0,
+      origines_apprises: tab.origins.length, origines_tardives: tab.origins.filter(item => item.detached).length};
+    const trafic = tab.traffic.initial();
+    Object.assign(tab.stats, {trafic, anticipation, navigation: msg.navigation, wait: msg.wait});
     record({type: "page", page: msg.page, mode: control ? "temoin" : "actif",
+      trafic, anticipation, navigation: msg.navigation,
       rendu, controle_ms, modules, modules_anticipes, decisions: tab.stats.decisions,
       attentes_rendu: tab.stats.renderWaits, mises_en_file: tab.stats.queued, reprises: tab.stats.resumed,
       prioritaires: tab.stats.prioritized, images_visibles_ms: msg.visibleMs,

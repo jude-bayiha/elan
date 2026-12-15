@@ -233,7 +233,7 @@ def verify(mode, visits, pages, cdn, views):
             views = views[1::2]
         assert len(views) == 2, views
         for view, page in zip(views, pages[-2:]):
-            assert view["schema"] == 7 and view["page"] == page["page"] and view["mode"] == page["mode"]
+            assert view["schema"] == 8 and view["page"] == page["page"] and view["mode"] == page["mode"]
             assert view["issue"] == "stable" and 0 < view["premier_ms"] <= view["controle_ms"] <= view["stable_ms"]
             assert view["stable_ms"] >= 400 and view["actif_donnees_ms"] >= 300, view
             assert view["js"] == view["modules"] == view["donnees"] == 1, view

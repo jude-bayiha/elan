@@ -20,7 +20,7 @@
     document.removeEventListener("visibilitychange", visibility);
     return;
   }
-  const {previous, origins, page} = start;
+  const {previous, origins, page, early, changed} = start;
   // Read timing entries without clearing or resizing the site's buffer.
   const entries = [];
   const limit = 2048;
@@ -62,10 +62,29 @@
   const supportsModules = document.createElement("link").relList?.supports?.("modulepreload");
   const hasImportMap = () => !!document.querySelector('script[type="importmap" i]');
   let modulesSent = 0;
+  function preconnect(origin, anonymous) {
+    if (!document.head || !origin.startsWith("https://") || origin === location.origin ||
+        new URL(origin).origin !== origin) return false;
+    const link = document.createElement("link");
+    link.rel = "preconnect";
+    if (anonymous) link.crossOrigin = "anonymous";
+    link.href = origin;
+    document.head.append(link);
+    return true;
+  }
   // The public response filter selects candidates. Only ranks travel
   // back to the background process. HTML and pixels stay in the page.
   if (!start.measureOnly) browser.runtime.onMessage.addListener((msg, sender) => {
-    if (sender.id !== browser.runtime.id || msg.op !== "layout" || msg.page !== page) return;
+    if (sender.id !== browser.runtime.id || msg.page !== page) return;
+    if (msg.op === "prepare") {
+      if (document.hidden || firstHidden !== Infinity || navigator.connection?.saveData) return;
+      const known = new Set();
+      for (const node of document.querySelectorAll('link[rel~="preconnect"][href]')) {
+        try { known.add(new URL(node.href).origin); } catch (_) {}
+      }
+      return Promise.resolve(msg.origins.slice(0, 2).filter(origin => !known.has(origin) && preconnect(origin, true)));
+    }
+    if (msg.op !== "layout") return;
     const wanted = new Set(msg.urls);
     const ranks = new Map();
     const images = document.images;
@@ -81,7 +100,7 @@
   });
   const requested = new Map();
   const outcomes = previous.filter(item => item.as !== "image").map(() => "sans_entete");
-  let connections = 0;
+  const connections = new Set(early);
   function begin() {
     if (!document.head) return false;
     if (firstHidden !== Infinity || navigator.connection?.saveData) {
@@ -90,7 +109,7 @@
     }
     const seen = new Set(Array.from(document.querySelectorAll("link[href],img[src],script[src]"),
       e => e.href || e.currentSrc || e.src));
-    const known = new Set();
+    const known = new Set(early);
     for (const href of seen) {
       try { known.add(new URL(href).origin); } catch (_) {}
     }
@@ -120,14 +139,9 @@
       known.add(origin);
     }
     for (const {origin, anonymous} of origins) {
-      if (known.has(origin) || !origin.startsWith("https://") || origin === location.origin) continue;
-      const link = document.createElement("link");
-      link.rel = "preconnect";
-      if (anonymous) link.crossOrigin = "anonymous";
-      link.href = origin;
-      document.head.append(link);
+      if (known.has(origin) || !preconnect(origin, anonymous)) continue;
       known.add(origin);
-      connections++;
+      connections.add(origin);
     }
     return true;
   }
@@ -136,7 +150,6 @@
     observer.observe(document, {subtree: true, childList: true});
     setTimeout(() => observer.disconnect(), 2000);
   }
-  const duration = (end, start) => end > start ? Math.round(end - start) : 0;
   async function report() {
     document.removeEventListener("load", imageLoaded, true);
     document.removeEventListener("visibilitychange", visibility);
@@ -158,19 +171,21 @@
     }
     const hints = new Map(requested);
     const visible = [];
-    const nodes = document.querySelectorAll('link[rel~="stylesheet"],script[src],img');
+    // Large galleries must not crowd styles or scripts out of the scan.
+    const assets = document.querySelectorAll('link[rel~="stylesheet"],script[src]');
+    const pictures = document.images;
     const direct = new Set(), moduleSources = new Set();
-    for (let i = 0; i < Math.min(nodes.length, 320); i++) {
-      const node = nodes[i];
+    for (let i = 0; i < Math.min(assets.length, 320); i++) {
+      const node = assets[i];
       if (node.tagName !== "SCRIPT") continue;
       direct.add(node.src);
       if (node.type.trim().toLowerCase() === "module") moduleSources.add(node.src);
     }
     // A module may trigger its entire dependency graph. Skip the entry
     // module if any import is unaccounted for.
-    const uncertain = moduleSources.size !== 1 || truncated || nodes.length > 320 || hasImportMap() ||
+    const uncertain = moduleSources.size !== 1 || truncated || assets.length > 320 || hasImportMap() ||
       resources.some(e => !direct.has(e.name) && ElanRender.classify(e, hints) === "js");
-    let examined = 0, visibleMs = 0, images = 0, dependencies = 0, limited = truncated;
+    let visibleMs = 0, images = 0, dependencies = 0, limited = truncated || assets.length > 320;
     const lateAt = (nav?.responseStart || 0) + 80;
     function candidate(url, as, anonymous, reason = null, module = false) {
       if (!collect || !url || url.length > 4096 || !/^https?:/.test(url)) return;
@@ -207,8 +222,8 @@
       if (!nav?.domContentLoadedEventEnd || timings.get(url).startTime > nav.domContentLoadedEventEnd) return "apres_dom";
       return null;
     }
-    for (const node of nodes) {
-      if (++examined > 320) { limited = true; break; }
+    for (const nodes of [assets, pictures]) for (let i = 0; i < Math.min(nodes.length, 320); i++) {
+      const node = nodes[i];
       const image = node.tagName === "IMG", script = node.tagName === "SCRIPT";
       const url = node.href || node.currentSrc || node.src;
       const as = image ? "image" : script ? "script" : "style";
@@ -234,14 +249,26 @@
     const modules = resources.filter(e => ElanViews.isModule(e, moduleSources) && ElanRender.classify(e, hints) === "js").length;
     visible.sort((a, b) => (timings.get(b.url)?.startTime || 0) - (timings.get(a.url)?.startTime || 0));
     const bytes = resources.reduce((sum, item) => sum + (item.transferSize || 0), nav?.transferSize || 0);
-    const reused = new Set(visible.filter(item => !item.reason && requested.has(item.url)).map(item => item.url)).size;
-    const observed = await browser.runtime.sendMessage({op: "loaded", page, connections, preloads: requested.size,
+    const matches = new Set(visible.filter(item => !item.reason && requested.get(item.url) === item.as)
+      .map(item => item.url));
+    const launched = previous.filter(item => requested.has(item.url));
+    const common = changed ? launched : [];
+    const seenOrigins = new Set();
+    if (connections.size) for (const entry of resources) {
+      try {
+        const origin = new URL(entry.name).origin;
+        if (connections.has(origin)) seenOrigins.add(origin);
+      } catch (_) {}
+      if (seenOrigins.size === connections.size) break;
+    }
+    const sum = files => files.reduce((n, item) => n + item.total, 0);
+    const anticipation = {communs: common.length, communs_retrouves: common.filter(f => matches.has(f.url)).length,
+      octets_communs: sum(common), octets_sans_correspondance: sum(launched.filter(f => !matches.has(f.url))),
+      rediriges: launched.filter(f => f.target).length, avant_html: early.length, origines_retrouvees: seenOrigins.size};
+    const observed = await browser.runtime.sendMessage({op: "loaded", page, connections: connections.size,
+      preloads: requested.size, anticipation, reused: matches.size, ...ElanRender.navigation(nav),
       modules, modules_anticipes: modulesSent, controle_ms: firstHidden === Infinity ? initialControl() : 0,
-      reused, visible, visibleMs, bytes, rendu, outcomes, limited, saveData, hidden: Number(firstHidden !== Infinity),
-      ttfb: Math.round(nav?.responseStart || 0),
-      dns: duration(nav?.domainLookupEnd, nav?.domainLookupStart),
-      connect: duration(nav?.connectEnd, nav?.connectStart),
-      wait: duration(nav?.responseStart, nav?.requestStart),
+      visible, visibleMs, bytes, rendu, outcomes, limited, saveData, hidden: Number(firstHidden !== Infinity),
       unknown: resources.filter(item => !item.transferSize).length,
       load: Math.round(nav?.loadEventEnd || 0),
       paint: fcp,

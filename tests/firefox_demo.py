@@ -696,7 +696,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
                 assert pages and pages[-1]["charge_ms"] == server.results[-1]["load"], (server.stats, server.results, events)
                 page = pages[-1]
                 assert page["mode"] == ("temoin" if button == "control" else "actif"), page
-                assert page["schema"] == 7, page
+                assert page["schema"] == 8, page
                 for key, counts in page["decisions"].items():
                     assert counts["examinees"] == counts["retenues"] + sum(counts["exclusions"].values()), counts
                     sent = page["rendu"]["familles"][key]["anticipes"]
