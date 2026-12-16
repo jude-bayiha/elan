@@ -2,7 +2,7 @@
 
 This branch is a Linux research prototype. The Python harness builds a disposable copy of an installed Firefox, adds local Gecko modules and loads a native Rust library through Firefox's existing ctypes interface. The original browser, its profiles and its connection settings stay untouched. There is no proxy, speculative fetch, certificate installation or change to browser security preferences.
 
-Use disposable profiles and controlled test pages only. This is an internal Firefox integration, not a supported WebExtension API. It has been tested with the Fedora Firefox 162.0 build on x86-64. Firefox retains connection management, TLS, caching, content decoding and rendering.
+Use disposable profiles for the fixtures and the optional public-page check. Keep everyday browsing and signed-in sessions out of this experiment. This internal Firefox integration has been tested with the Fedora Firefox 162.0 build on x86-64. Firefox retains connection management, TLS, caching, content decoding and rendering.
 
 ## Reproduce
 
@@ -17,6 +17,27 @@ python3 engine/check_features.py
 ```
 
 The harness copies the browser into a temporary directory and starts a fresh headless profile per visit. The fixture uses HTTP/1.1 on loopback. Firefox startup and machine load can influence the timings. The test checks dispatch order and response integrity rather than enforcing a time threshold.
+
+## Optional Internet comparison
+
+[The public-page check](check_web.py) runs stock Firefox and the full engine in alternating order. Each visit uses a new profile with an empty browser cache. The HTTP/1.1 per-server preference stays at six. The browser can negotiate HTTP/2 or HTTP/3 normally. No scripts click links or sign in. Real sites and their embedded services receive normal requests, which consume data and can vary between visits.
+
+After the release build, run the following from the repository root. The first command makes four visits per page. The second command only reads local reports.
+
+```sh
+python3 engine/check_web.py --internet --pages wikipedia python github --rounds 2 --report mesures/web-a.jsonl
+python3 engine/check_web.py --summarize mesures/web-a.jsonl
+```
+
+The pages are the French Wikipedia article about Yaoundé, the Python homepage and the project's benchmark document on GitHub. Use a new report name for each run. To combine runs, keep page order fixed, continue with `--first-round 3` and pass all report paths to `--summarize`. The summary rejects duplicate visits. Keep the JSONL files local.
+
+- A pair requires both browsers to reach the expected page and text, report a visible document with matching viewport dimensions, paint content, finish loading and load all images intersecting the viewport at sampling time. An exposed HTTP status must be 200. Failed or missing visits exclude the pair. Check `excluded` and individual failures before interpreting medians.
+- Times in milliseconds start at navigation. `ttfb_ms` ends at the first response byte, `fcp_ms` at the first contentful paint and `load_ms` at the end of the load event. The first paint may show only the page shell. Neither paint nor load establishes application readiness.
+- `lcp_ms` records the latest largest contentful paint available 1.5 seconds after navigation completes. `image_end_ms` records the transfer end of the image covering the largest viewport area at that sample when a single resource entry matches it. The image can differ between visits. This metric does not measure decoding.
+- `initiators` groups Resource Timing entries that completed by the load event. The last end time and longest duration are clues for further testing. A late transfer may be unrelated to rendering. Browser timing buffers and cross-origin restrictions can limit coverage.
+- `paired_delta` is the median of engine minus stock within each pair. Negative values favor the engine. Each optional metric uses only pairs with both readings. `faster` counts strictly faster engine visits out of `n` usable pairs for that metric.
+
+The reports include counts and timing data. They omit visited addresses, headers, cookies and page text. Host caches, changing page content, protocol negotiation, server delays and competing traffic remain uncontrolled. Use the loopback test to isolate the queue mechanism.
 
 ## How scheduling works
 
