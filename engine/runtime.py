@@ -11,6 +11,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 MODULE = ROOT / "firefox/ElanEngine.sys.mjs"
+POLICY = ROOT.parent / "firefox/policy.js"
 LIBRARY = ROOT / "target/release/libelan_engine.so"
 COMPONENT = "modules/ElanEngine.sys.mjs"
 MARKER = ".elan-runtime"
@@ -60,6 +61,8 @@ def integrate(source, output, module):
         with ZipFile(output, "x", compression=ZIP_DEFLATED, compresslevel=1) as dst:
             for entry in src.infolist():
                 dst.writestr(entry.filename, startup if entry.filename == glue[0] else src.read(entry))
+            dst.writestr("modules/ElanPolicy.sys.mjs",
+                         POLICY.read_bytes() + b"\nexport { ElanPolicy };\n")
             for file in components(module):
                 dst.writestr("modules/" + file.name, file.read_bytes())
 
@@ -76,7 +79,7 @@ def find_firefox(explicit=None):
 
 def fingerprint(source, library, module):
     digest = sha256(str(source).encode())
-    for path in (Path(__file__), library, *components(module), source / "application.ini"):
+    for path in (Path(__file__), library, POLICY, *components(module), source / "application.ini"):
         digest.update(path.read_bytes())
     for path in (source / name for name in ("firefox", "omni.ja", "browser/omni.ja", "libxul.so")):
         info = path.stat()

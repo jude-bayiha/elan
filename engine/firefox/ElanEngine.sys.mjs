@@ -43,6 +43,7 @@ export function start() {
   const record = Services.env.get("ELAN_ENGINE_NO_STATS") !== "1";
   const report = {
     schema: 2, firefox: Services.appinfo.version, mode,
+    range: {probes: 0, requested: 0, assembled: 0, inserted: 0, fallback: 0, skipped: 0},
     dispatch: {batches: 0, visible: 0, deferred: 0, fallback: 0, resumeErrors: 0},
     types: Object.fromEntries(names.map(name => [name, counters()])),
     reasons: Object.fromEntries(reasons.map(name => [name, 0])),
@@ -90,6 +91,8 @@ export function start() {
   }
   const dispatch = mode === "engine" ? ChromeUtils.importESModule(
     "resource://gre/modules/ElanDispatch.sys.mjs").createDispatch(lib, ctypes, report.dispatch, work) : null;
+  const ranges = mode === "engine" ? ChromeUtils.importESModule(
+    "resource://gre/modules/ElanRanges.sys.mjs").createRanges(lib, ctypes, report.range, work, changed) : null;
   function release(id) {
     const item = active.get(id);
     if (!item) return;
@@ -113,6 +116,8 @@ export function start() {
             if (entry?.kind === 6) dispatch?.admit(channel, entry, channel.loadInfo.browsingContext);
           } else if (topic === response) {
             dispatch?.headers(channel);
+            const entry = active.get(id);
+            if (entry?.kind === 6) ranges?.inspect(channel, entry);
           } else release(id);
           return;
         }
@@ -199,6 +204,7 @@ export function start() {
   AsyncShutdown.profileBeforeChange.addBlocker("Élan: finish local counters", () => {
     for (const topic of topics) Services.obs.removeObserver(observer, topic);
     dispatch?.close();
+    ranges?.close();
     lib.close();
     return flush();
   });
