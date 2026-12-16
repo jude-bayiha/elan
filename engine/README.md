@@ -39,6 +39,17 @@ The pages are the French Wikipedia article about Yaoundé, the Python homepage a
 
 The reports include counts and timing data. They omit visited addresses, headers, cookies and page text. Host caches, changing page content, protocol negotiation, server delays and competing traffic remain uncontrolled. Use the loopback test to isolate the queue mechanism.
 
+### Time to the linked GitHub section
+
+Run this comparison separately. It attaches a read-only observer before the load event, which changes the measurement workload.
+
+```sh
+python3 engine/check_web.py --internet --pages github --track-heading --timeout 240 --rounds 2 --report mesures/web-heading.jsonl
+python3 engine/check_web.py --summarize mesures/web-heading.jsonl
+```
+
+The observer samples the heading “Measured results in 0.11.1” every 150 ms without scrolling. It records the first sample (`observer_start_ms`), the first matching heading (`heading_dom_ms`) and the first time the visible heading passes a hit test at the center of its text (`heading_view_ms`). The first and last observations of a laid-out heading below the viewport appear in `first_below_ms` and `last_below_ms`. A missing reading stays null. A busy main thread can delay a sample. These times indicate when the observer detected each state. Inspect the first sample time to detect late attachment.
+
 ## How scheduling works
 
 - [Rust](src/lib.rs) receives only integer signals and viewport coordinates. A single shared urgent grant lets Necko consider extra capacity for a blocking or explicitly high-priority request under contention. Firefox decides whether it can start another connection.

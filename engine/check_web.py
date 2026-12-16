@@ -28,9 +28,43 @@ CONNECTION_LIMIT = 6
 # Return only timings, counts and validation flags. No page content, request
 # addresses, headers or tokens leave the disposable profile.
 TIMINGS = """
-const [expected, selector, marker, finish] = arguments;
-const nav = performance.getEntriesByType("navigation")[0];
+const [expected, selector, marker, track, finish] = arguments;
+if (track && location.href === "about:blank") {
+  finish(null);
+  return;
+}
 const ms = n => n > 0 ? Math.round(n) : null;
+const section = {};
+let timer;
+if (track) {
+  // The requested heading can arrive well after the first paint of the site shell.
+  section.observer_start_ms = Math.round(performance.now());
+  section.heading_dom_ms = section.heading_view_ms = null;
+  section.first_below_ms = section.last_below_ms = null;
+  function sample() {
+    const heading = [...document.querySelectorAll("article h3")]
+      .find(h => h.textContent.includes(marker));
+    if (!heading || document.hidden) return;
+    section.heading_dom_ms ??= Math.round(performance.now());
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    const r = range.getBoundingClientRect();
+    if (!(r.width && r.height) ||
+        !heading.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return;
+    if (r.top >= innerHeight) {
+      section.last_below_ms = Math.round(performance.now());
+      section.first_below_ms ??= section.last_below_ms;
+      return;
+    }
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (hit && heading.contains(hit)) {
+      section.heading_view_ms = Math.round(performance.now());
+      clearInterval(timer);
+    }
+  }
+  timer = setInterval(sample, 150);
+  sample();
+}
 let lcp = 0, observer;
 if (PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint')) {
   observer = new PerformanceObserver(list => {
@@ -38,8 +72,10 @@ if (PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint')
   });
   observer.observe({type:"largest-contentful-paint", buffered:true});
 }
-setTimeout(() => {
+function collect() {
+  clearInterval(timer);
   observer?.disconnect();
+  const nav = performance.getEntriesByType("navigation")[0];
   const url = new URL(expected), target = document.querySelector(selector);
   const found = !!target && target.innerText.includes(marker);
   const content = performance.getEntriesByName("first-contentful-paint", "paint")[0];
@@ -72,6 +108,7 @@ setTimeout(() => {
   const entries = largest?.complete && largest.naturalWidth ?
     resources.filter(e => e.name === largest.currentSrc) : [];
   finish({
+    ...section,
     match: found && location.origin===url.origin &&
            decodeURI(location.pathname)===decodeURI(url.pathname),
     visible: !document.hidden,
@@ -83,7 +120,13 @@ setTimeout(() => {
     resources: resources.length, initiators, images: images.length,
     images_ok: images.filter(img=>img.complete && img.naturalWidth > 0).length
   });
-}, 1500);
+}
+const afterLoad = () => setTimeout(collect, 1500);
+if (track && document.readyState !== "complete") {
+  addEventListener("load", afterLoad, {once: true});
+} else {
+  afterLoad();
+}
 """
 
 
@@ -98,7 +141,7 @@ def packet(stream):
     return json.loads(stream.read(int(size)))
 
 
-def measure(profile, process, page, timeout):
+def measure(profile, process, page, timeout, track=False):
     port = profile / "MarionetteActivePort"
     for _ in range(300):
         if port.is_file() and port.stat().st_size:
@@ -123,22 +166,36 @@ def measure(profile, process, page, timeout):
                 raise RuntimeError(op)
             return reply[3]
 
-        command("NewSession")
+        capabilities = {"pageLoadStrategy": "none"} if track else {}
+        session = command("NewSession", **capabilities)
+        if track and session["capabilities"]["pageLoadStrategy"] != "none":
+            raise RuntimeError("navigation-strategy")
         command("SetTimeouts", pageLoad=timeout * 1000)
+        deadline = time.monotonic() + timeout
+        arguments = [*PAGES[page], track]
         try:
             command("Navigate", url=PAGES[page][0])
+            if track:
+                # Wait for the requested document to replace the initial blank page.
+                while (left := deadline - time.monotonic()) > 0:
+                    command("SetTimeouts", script=round(left * 1000) + 1500)
+                    value = command("ExecuteAsyncScript", script=TIMINGS, args=arguments)["value"]
+                    if value is not None:
+                        return value
+                    time.sleep(.1)
+                raise TimeoutError
         except TimeoutError:
             # A navigation timeout can leave useful partial paint metrics.
             # Never treat a stopped navigation as a completed page load.
             try:
-                partial = command("ExecuteAsyncScript", script=TIMINGS, args=list(PAGES[page]))["value"]
+                partial = command("ExecuteAsyncScript", script=TIMINGS, args=[*PAGES[page], False])["value"]
             except (OSError, ValueError, RuntimeError):
                 partial = {}
             return {**partial, "load_ms": None, "failure": "navigation-timeout"}
-        return command("ExecuteAsyncScript", script=TIMINGS, args=list(PAGES[page]))["value"]
+        return command("ExecuteAsyncScript", script=TIMINGS, args=arguments)["value"]
 
 
-def visit(binary, page, mode, timeout):
+def visit(binary, page, mode, timeout, track=False):
     with tempfile.TemporaryDirectory(prefix="elan-live-") as tmp:
         home = Path(tmp)
         profile = profile_settings(home, {
@@ -152,7 +209,7 @@ def visit(binary, page, mode, timeout):
                                     str(profile), "--marionette", "about:blank"],
                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            row = measure(profile, process, page, timeout)
+            row = measure(profile, process, page, timeout, track)
             if mode != "stock":
                 stats = json.loads((profile / "elan-engine.json").read_text())
                 if stats["mode"] != mode or not stats["types"]["document"]["seen"]:
@@ -186,6 +243,7 @@ def summarize(rows):
             raise ValueError("Duplicate page, round and mode")
         pair[arm] = row
     pages = defaultdict(list)
+    tracking = {}
     rejected = []
     for (page, number), pair in pairs.items():
         if (set(pair) != {"stock", "engine"} or not all(map(valid, pair.values()))
@@ -194,11 +252,15 @@ def summarize(rows):
                 or pair["stock"]["viewport"] != pair["engine"]["viewport"]):
             rejected.append([page, number])
             continue
+        tracked = pair["stock"].get("setup", {}).get("track_heading", False)
+        if tracking.setdefault(page, tracked) != tracked:
+            raise ValueError("Summarize heading probes separately from passive visits")
         pages[page].append(pair)
     result = {}
     for page, matches in pages.items():
         summary = {"pairs": len(matches)}
-        for field in ("ttfb_ms", "fcp_ms", "lcp_ms", "image_end_ms", "load_ms"):
+        for field in ("ttfb_ms", "fcp_ms", "lcp_ms", "image_end_ms", "heading_dom_ms",
+                      "heading_view_ms", "load_ms"):
             points = [(r["stock"].get(field), r["engine"].get(field)) for r in matches]
             points = [(a, b) for a, b in points if a and b]
             if points:
@@ -221,6 +283,8 @@ def main():
     choice.add_argument("--internet", action="store_true", help="Allow visits to public pages")
     choice.add_argument("--summarize", type=Path, nargs="+", help="Analyze JSONL reports offline")
     parser.add_argument("--pages", choices=PAGES, nargs="+", default=list(PAGES))
+    parser.add_argument("--track-heading", action="store_true",
+                        help="Sample the benchmark heading during navigation (use --pages github)")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--first-round", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=150, help="Page load limit in seconds (default 150)")
@@ -237,12 +301,15 @@ def main():
         parser.error("Use --report and positive round and timeout values")
     if len(args.pages) != len(set(args.pages)):
         parser.error("Specify each page once. Use --rounds for repeated visits.")
+    if args.track_heading and args.pages != ["github"]:
+        parser.error("--track-heading requires --pages github")
     signal.signal(signal.SIGTERM, terminate)
     source = find_firefox()
     config = configparser.ConfigParser(interpolation=None, strict=False)
     config.read(source / "application.ini")
     setup = {"firefox": config["App"]["Version"], "build": config["App"]["BuildID"],
-             "timeout_s": args.timeout, "connection_limit": CONNECTION_LIMIT}
+             "timeout_s": args.timeout, "connection_limit": CONNECTION_LIMIT,
+             "track_heading": args.track_heading}
     with tempfile.TemporaryDirectory(prefix="elan-bench-") as cache, args.report.open("x") as report:
         test = prepare(source, Path(cache))
         for i in range(args.first_round, args.first_round + args.rounds):
@@ -253,7 +320,7 @@ def main():
                     row = {"round": i, "page": page, "mode": mode, "setup": setup}
                     try:
                         row.update(visit((source if mode == "stock" else test) / "firefox",
-                                         page, mode, args.timeout))
+                                         page, mode, args.timeout, args.track_heading))
                     except (SystemExit, KeyboardInterrupt):
                         row["failure"] = "interrupted"
                         raise

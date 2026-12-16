@@ -57,6 +57,20 @@ class WebBenchmarkTest(unittest.TestCase):
         self.assertEqual(summary["pages"], {})
         self.assertEqual(len(summary["excluded"]), 11)
 
+    def test_heading_is_measured_only_if_observed_in_both_browsers(self):
+        first, second = pair(1, 200, 100), pair(2, 200, 100)
+        for row in first + second:
+            row.update(page="github", setup={"track_heading": True}, heading_dom_ms=600)
+        first[0]["heading_view_ms"], first[1]["heading_view_ms"] = 900, 1100
+        second[0]["heading_view_ms"], second[1]["heading_view_ms"] = 750, None
+        report = json.loads(self.analyze(first + second).stdout)["pages"]["github"]
+        self.assertEqual(report["fcp_ms"]["faster"], 2)
+        self.assertEqual(report["heading_view_ms"]["n"], 1)
+        self.assertEqual(report["heading_view_ms"]["paired_delta"], 200)
+        for row in second:
+            row["setup"] = {}
+        self.assertIn("separately", self.analyze(first + second).stderr)
+
     def test_no_implicit_network_and_no_duplicate_visits(self):
         self.assertEqual(self.run_cli().returncode, 2)
         trial = pair(1, 100, 120)
