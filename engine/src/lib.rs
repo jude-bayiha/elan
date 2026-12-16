@@ -8,6 +8,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
 }
 
+pub mod dispatch;
+
 /// Stable input codes shared with the Firefox adapter.
 pub mod kind {
     pub const DOCUMENT: u32 = 1;
