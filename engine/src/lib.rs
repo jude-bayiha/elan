@@ -9,6 +9,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 }
 
 pub mod dispatch;
+pub mod ranges;
 
 /// Stable input codes shared with the Firefox adapter.
 pub mod kind {
