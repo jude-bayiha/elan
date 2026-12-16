@@ -40,6 +40,13 @@ def read_jar(path):
         yield archive
 
 
+def components(module):
+    yield module
+    for file in sorted(module.parent.glob("Elan*.sys.mjs")):
+        if file.name != MODULE.name and file != module:
+            yield file
+
+
 def integrate(source, output, module):
     """Only rewrite the copy. Reject an unfamiliar startup layout."""
     with read_jar(source) as src:
@@ -53,7 +60,8 @@ def integrate(source, output, module):
         with ZipFile(output, "x", compression=ZIP_DEFLATED, compresslevel=1) as dst:
             for entry in src.infolist():
                 dst.writestr(entry.filename, startup if entry.filename == glue[0] else src.read(entry))
-            dst.writestr(COMPONENT, module.read_bytes())
+            for file in components(module):
+                dst.writestr("modules/" + file.name, file.read_bytes())
 
 
 def find_firefox(explicit=None):
@@ -68,7 +76,7 @@ def find_firefox(explicit=None):
 
 def fingerprint(source, library, module):
     digest = sha256(str(source).encode())
-    for path in (Path(__file__), library, module, source / "application.ini"):
+    for path in (Path(__file__), library, *components(module), source / "application.ini"):
         digest.update(path.read_bytes())
     for path in (source / name for name in ("firefox", "omni.ja", "browser/omni.ja", "libxul.so")):
         info = path.stat()

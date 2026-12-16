@@ -2,7 +2,9 @@
 import { ctypes } from "resource://gre/modules/ctypes.sys.mjs";
 
 // Necko snapshots UrgentStart in BeginConnect, before http-on-before-connect.
-const before = "http-on-opening-request";
+const opening = "http-on-opening-request";
+const connecting = "http-on-before-connect";
+const response = "http-on-examine-response";
 const stop = "http-on-stop-request";
 const failed = "http-on-failed-opening-request";
 const classes = Ci.nsIClassOfService;
@@ -34,10 +36,14 @@ export function start() {
       Ci.nsISupportsPriority.PRIORITY_HIGHEST !== -20) {
     throw new Error("Unsupported Élan or Firefox scheduling ABI");
   }
-  const control = Services.env.get("ELAN_ENGINE_CONTROL") === "1";
+  const mode = Services.env.get("ELAN_ENGINE_MODE") || "engine";
+  const control = mode === "control";
+  const before = mode === "late" ? connecting : opening;
+  const topics = [...new Set([before, connecting, response, stop, failed])];
   const record = Services.env.get("ELAN_ENGINE_NO_STATS") !== "1";
   const report = {
-    schema: 1, firefox: Services.appinfo.version, mode: control ? "control" : "engine",
+    schema: 2, firefox: Services.appinfo.version, mode,
+    dispatch: {batches: 0, visible: 0, deferred: 0, fallback: 0, resumeErrors: 0},
     types: Object.fromEntries(names.map(name => [name, counters()])),
     reasons: Object.fromEntries(reasons.map(name => [name, 0])),
     skips: {method: 0, inactive: 0, capacity: 0}, expired: 0, errors: 0,
@@ -72,10 +78,23 @@ export function start() {
       timer.initWithCallback(flush, 1000, Ci.nsITimer.TYPE_ONE_SHOT);
     }
   }
+  function work(tab) {
+    let flags = 0;
+    for (const item of active.values()) {
+      if (item.tab !== tab) continue;
+      if (item.kind === 2) flags |= 4;
+      if (item.kind === 3 || item.kind === 5) flags |= 8;
+      if (item.kind === 1 || item.kind === 4) flags |= 16;
+    }
+    return flags;
+  }
+  const dispatch = mode === "engine" ? ChromeUtils.importESModule(
+    "resource://gre/modules/ElanDispatch.sys.mjs").createDispatch(lib, ctypes, report.dispatch, work) : null;
   function release(id) {
     const item = active.get(id);
     if (!item) return;
     active.delete(id);
+    dispatch?.finish(id, item.tab);
     if (id === lease) lease = null;
     const count = pending.get(item.key);
     if (count === 1) pending.delete(item.key);
@@ -89,7 +108,12 @@ export function start() {
         const channel = subject;
         const id = channel.channelId;
         if (topic !== before) {
-          release(id);
+          if (topic === connecting) {
+            const entry = active.get(id);
+            if (entry?.kind === 6) dispatch?.admit(channel, entry, channel.loadInfo.browsingContext);
+          } else if (topic === response) {
+            dispatch?.headers(channel);
+          } else release(id);
           return;
         }
         const info = channel.loadInfo;
@@ -145,7 +169,7 @@ export function start() {
         const row = report.types[names[kind]];
         row.seen++;
         report.reasons[reason]++;
-        active.set(id, {key, start: now});
+        active.set(id, {key, start: now, tab: context.top.id, kind, signals, rank: signals & 2 ? 2 : 1});
         pending.set(key, count + 1);
         if (target === current && !urgent && (plan >>> 17) >= 2) row.already++;
         if (control) return;
@@ -173,10 +197,11 @@ export function start() {
   };
   const { AsyncShutdown } = ChromeUtils.importESModule("resource://gre/modules/AsyncShutdown.sys.mjs");
   AsyncShutdown.profileBeforeChange.addBlocker("Élan: finish local counters", () => {
-    for (const topic of [before, stop, failed]) Services.obs.removeObserver(observer, topic);
+    for (const topic of topics) Services.obs.removeObserver(observer, topic);
+    dispatch?.close();
     lib.close();
     return flush();
   });
-  for (const topic of [before, stop, failed]) Services.obs.addObserver(observer, topic);
+  for (const topic of topics) Services.obs.addObserver(observer, topic);
   changed();
 }

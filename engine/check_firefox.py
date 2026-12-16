@@ -78,8 +78,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def site():
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+def site(handler=Handler):
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server.requests = []
         server.releases = []
         server.done = threading.Event()
@@ -103,12 +103,13 @@ def profile_settings(home, options):
     return profile
 
 
-def sample(binary, mode):
-    with tempfile.TemporaryDirectory() as tmp, site() as server:
+@contextmanager
+def visit(binary, mode, handler=Handler):
+    with tempfile.TemporaryDirectory() as tmp, site(handler) as server:
         home = Path(tmp)
         profile = profile_settings(home, {"network.http.max-persistent-connections-per-server": 6})
         env = {**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": tmp, "XDG_CACHE_HOME": tmp,
-               "XDG_DATA_HOME": tmp, "ELAN_ENGINE_CONTROL": str(int(mode == "control")),
+               "XDG_DATA_HOME": tmp, "ELAN_ENGINE_MODE": mode,
                "ELAN_ENGINE_NO_STATS": "0"}
         url = f"http://127.0.0.1:{server.server_port}/"
         with (home / "browser.log").open("w") as output:
@@ -121,6 +122,11 @@ def sample(binary, mode):
             finally:
                 proc.terminate()
                 proc.wait(timeout=15)
+        yield server, profile
+
+
+def sample(binary, mode):
+    with visit(binary, mode) as (server, profile):
         result = server.result
         if (not result["intact"] or not result["js"] or result["css"] != "13px"
                 or result["width"] != 17):
