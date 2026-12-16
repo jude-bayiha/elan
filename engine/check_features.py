@@ -58,12 +58,11 @@ def check_gallery(binary):
             raise RuntimeError("Missing or misordered gallery requests")
 
 
-def make_image():
+def make_image(width, height):
     def chunk(tag, payload):
         return (struct.pack(">I", len(payload)) + tag + payload
                 + struct.pack(">I", zlib.crc32(tag + payload)))
 
-    width, height = 704, 576
     rows = [bytes((y % 256, 75, 132, 255)) * width for y in range(height)]
     header = struct.pack(">2I5B", width, height, 8, 6, 0, 0, 0)
     pixels = zlib.compress(b"".join(b"\0" + row for row in rows), 0)
@@ -71,10 +70,9 @@ def make_image():
             + chunk(b"IEND", b""), hashlib.sha256(b"".join(rows)).hexdigest())
 
 
-PNG, HASH = make_image()
-
-
 class Picture(Fixture):
+    image, digest = make_image(704, 576)
+    segments = 1
     stale = False
     cookie = False
 
@@ -103,7 +101,7 @@ class Picture(Fixture):
             return
         request = self.headers.get("Range")
         self.server.requests.append((request, self.headers.get("If-Range"), bool(self.headers.get("Cookie"))))
-        start, stop = 0, len(PNG) - 1
+        start, stop = 0, len(self.image) - 1
         if request:
             start, stop = map(int, request[6:].split("-"))
         self.send_response(206 if request else 200)
@@ -113,14 +111,19 @@ class Picture(Fixture):
         self.send_header("Content-Type", "image/png")
         self.send_header("Content-Length", str(stop - start + 1))
         if request:
-            self.send_header("Content-Range", f"bytes {start}-{stop}/{len(PNG)}")
+            self.send_header("Content-Range", f"bytes {start}-{stop}/{len(self.image)}")
         self.end_headers()
         try:
             for pos in range(start, stop + 1, 32768):
-                time.sleep(.022 if not request else .012)
-                self.wfile.write(PNG[pos:min(pos + 32768, stop + 1)])
+                time.sleep(.009 if request else (.013 if self.segments == 2 else .022))
+                self.wfile.write(self.image[pos:min(pos + 32768, stop + 1)])
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
+
+
+class Large(Picture):
+    image, digest = make_image(1536, 1152)
+    segments = 2
 
 
 class Replaced(Picture):
@@ -128,6 +131,7 @@ class Replaced(Picture):
 
 
 class Session(Picture):
+    segments = 0
     cookie = True
 
 
@@ -135,19 +139,25 @@ def check_ranges(binary, handler):
     with visit(binary, "engine", handler) as (server, profile):
         stats = json.loads((profile / "elan-engine.json").read_text())
         report = stats["range"]
-        print(handler.__name__, report, "intact:", server.result["hash"] == HASH, "errors:", stats["errors"])
-        expected = int(handler is Picture)
-        if (server.result["hash"] != HASH or report["assembled"] != expected or stats["errors"]
-                or bool(report["inserted"]) != bool(expected) or len(server.requests) != 2 - handler.cookie
+        print(handler.__name__, report, "intact:", server.result["hash"] == handler.digest, "errors:", stats["errors"])
+        expected = int(not handler.stale and not handler.cookie)
+        if (server.result["hash"] != handler.digest or report["assembled"] != expected or stats["errors"]
+                or bool(report["inserted"]) != bool(expected)
+                or len(server.requests) != 1 + handler.segments
                 or server.requests[0] != (None, None, handler.cookie)
-                or (not handler.cookie and server.requests[1][1:] != ('"old"', False))
+                or any(x[1:] != ('"old"', False) for x in server.requests[1:])
                 or report["fallback"] != int(handler.stale)):
             raise RuntimeError(f"Invalid range response: {server.requests}, {server.result}")
+        if handler.segments:
+            parts = sorted(tuple(map(int, x[0][6:].split("-"))) for x in server.requests[1:])
+            if (parts[-1][1] + 1 != len(handler.image) or
+                    any(a[1] + 1 != b[0] for a, b in zip(parts, parts[1:]))):
+                raise RuntimeError(f"Non-contiguous range plan: {parts}")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as cache:
         binary = prepare(find_firefox(), Path(cache)) / "firefox"
-        for fixture in [Picture, Replaced, Session]:
+        for fixture in [Picture, Large, Replaced, Session]:
             check_ranges(binary, fixture)
         check_gallery(binary)
