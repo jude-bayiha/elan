@@ -4,6 +4,8 @@
 
 [Firefox guide](docs/firefox.md) · [Benchmarks](docs/benchmarks.md) · [Downloader](docs/downloads.md) · [Roadmap](ROADMAP.md)
 
+The [experimental Rust engine](engine/README.md) runs inside a disposable Firefox copy. Its HTTP/1.1 scheduling results apply to the local test fixture. The regular extension below runs independently.
+
 ## Quick start
 
 Use Linux, Python 3.10 or newer, and Requests. Firefox integration requires a native installation of Firefox 128 or later and system Python at `/usr/bin/python3`. The desktop downloader also needs PyGObject, GTK 4.10 or later, and libadwaita 1.4 or later.

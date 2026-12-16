@@ -1,0 +1,176 @@
+{
+  "firefox": "162.0",
+  "build": "20261207121315",
+  "connection_limit": 6,
+  "pause_ms": 1200,
+  "trials": [
+    {
+      "round": 1,
+      "mode": "stock",
+      "image_decode_ms": 1168,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1614
+    },
+    {
+      "round": 1,
+      "mode": "engine",
+      "image_decode_ms": 70,
+      "request_before_release": true,
+      "arrival_minus_first_release_ms": -1018,
+      "document_request_to_done_ms": 1562,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 1,
+      "mode": "late",
+      "image_decode_ms": 1233,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1607,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 1,
+      "mode": "opening",
+      "image_decode_ms": 60,
+      "request_before_release": true,
+      "arrival_minus_first_release_ms": -1050,
+      "document_request_to_done_ms": 1680,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 1,
+      "mode": "control",
+      "image_decode_ms": 1212,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1704,
+      "urgent_images": 0,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 2,
+      "mode": "control",
+      "image_decode_ms": 1365,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1838,
+      "urgent_images": 0,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 2,
+      "mode": "opening",
+      "image_decode_ms": 63,
+      "request_before_release": true,
+      "arrival_minus_first_release_ms": -1140,
+      "document_request_to_done_ms": 1662,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 2,
+      "mode": "late",
+      "image_decode_ms": 1238,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 3,
+      "document_request_to_done_ms": 1690,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 2,
+      "mode": "engine",
+      "image_decode_ms": 60,
+      "request_before_release": true,
+      "arrival_minus_first_release_ms": -1038,
+      "document_request_to_done_ms": 1675,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 2,
+      "mode": "stock",
+      "image_decode_ms": 1154,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 2,
+      "document_request_to_done_ms": 1641
+    },
+    {
+      "round": 3,
+      "mode": "engine",
+      "image_decode_ms": 96,
+      "request_before_release": true,
+      "arrival_minus_first_release_ms": -1034,
+      "document_request_to_done_ms": 1555,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 3,
+      "mode": "late",
+      "image_decode_ms": 1232,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1710,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 3,
+      "mode": "opening",
+      "image_decode_ms": 26,
+      "request_before_release": true,
+      "arrival_minus_first_release_ms": -1146,
+      "document_request_to_done_ms": 1649,
+      "urgent_images": 1,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 3,
+      "mode": "control",
+      "image_decode_ms": 1212,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1690,
+      "urgent_images": 0,
+      "deferred": 0,
+      "ranges": 0,
+      "errors": 0
+    },
+    {
+      "round": 3,
+      "mode": "stock",
+      "image_decode_ms": 1227,
+      "request_before_release": false,
+      "arrival_minus_first_release_ms": 1,
+      "document_request_to_done_ms": 1679
+    }
+  ]
+}
