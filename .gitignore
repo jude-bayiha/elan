@@ -37,3 +37,7 @@ profil-principal.json
 !/mesures/controles-010.json
 !/mesures/priorite-011.json
 !/mesures/connexions-011.json
+
+# Rust builds and local Firefox packages
+/engine/target/
+*.AppImage
