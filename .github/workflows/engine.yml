@@ -1,0 +1,38 @@
+name: Rust engine
+on:
+  push:
+    branches: [main, engine-necko]
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ['engine/**', '.github/workflows/engine.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the native policy
+        run: |
+          rustc --version
+          cargo test --locked --offline
+          cargo clippy --all-targets --locked --offline -- -D warnings
+      - name: Compile the same policy for Firefox
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --locked --offline --target wasm32-unknown-unknown
+          sha256sum target/wasm32-unknown-unknown/release/elan_engine.wasm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: elan-engine-wasm
+          path: engine/target/wasm32-unknown-unknown/release/elan_engine.wasm
+          if-no-files-found: error
+          retention-days: 14
