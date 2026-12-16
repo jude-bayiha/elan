@@ -31,6 +31,8 @@ python3 engine/check_web.py --summarize mesures/web-a.jsonl
 
 The pages are the French Wikipedia article about Yaoundé, the Python homepage and the project's benchmark document on GitHub. Use a new report name for each run. To combine runs, keep page order fixed, continue with `--first-round 3` and pass all report paths to `--summarize`. The summary rejects duplicate visits. Keep the JSONL files local.
 
+For a standalone Linux build, add `--firefox-dir /path/to/firefox`. Both arms use that build. Point `TMPDIR` at a private directory that allows execution when the system temporary volume is mounted with `noexec`. Report each machine's results separately.
+
 - A pair requires both browsers to reach the expected page and text, report a visible document with matching viewport dimensions, paint content, finish loading and load all images intersecting the viewport at sampling time. An exposed HTTP status must be 200. Failed or missing visits exclude the pair. Check `excluded` and individual failures before interpreting medians.
 - Times in milliseconds start at navigation. `ttfb_ms` ends at the first response byte, `fcp_ms` at the first contentful paint and `load_ms` at the end of the load event. The first paint may show only the page shell. Neither paint nor load establishes application readiness.
 - `lcp_ms` records the latest largest contentful paint available 1.5 seconds after navigation completes. `image_end_ms` records the transfer end of the image covering the largest viewport area at that sample when a single resource entry matches it. The image can differ between visits. This metric does not measure decoding.

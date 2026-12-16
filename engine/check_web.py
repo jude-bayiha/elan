@@ -288,6 +288,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--first-round", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=150, help="Page load limit in seconds (default 150)")
+    parser.add_argument("--firefox-dir", type=Path, help="Directory of an unpacked Linux Firefox build")
     parser.add_argument("--report", type=Path, help="New local JSONL file for --internet")
     args = parser.parse_args()
     if args.summarize:
@@ -304,7 +305,7 @@ def main():
     if args.track_heading and args.pages != ["github"]:
         parser.error("--track-heading requires --pages github")
     signal.signal(signal.SIGTERM, terminate)
-    source = find_firefox()
+    source = find_firefox(args.firefox_dir)
     config = configparser.ConfigParser(interpolation=None, strict=False)
     config.read(source / "application.ini")
     setup = {"firefox": config["App"]["Version"], "build": config["App"]["BuildID"],
